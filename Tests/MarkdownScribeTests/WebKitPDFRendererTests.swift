@@ -38,8 +38,9 @@ struct PDFHeadInjectionTests {
         #expect(pageRule.upperBound < headClose.lowerBound, "…while staying inside the head")
     }
 
-    /// The whole point of §1: our typography goes in a cascade layer *before*
-    /// the template's CSS, so the template wins without knowing we exist.
+    /// The whole point of the layering: our typography goes in a cascade layer
+    /// *before* the template's CSS, so the template wins without knowing we
+    /// exist.
     @Test func defaultStylesheetGoesFirstAndIsLayered() throws {
         let result = prepare(templated)
         let layer = try #require(result.range(of: "@layer \(PDFStyle.layerName)"))
@@ -174,8 +175,8 @@ struct WebKitPDFSmokeTest {
         #expect(box.height == 842)
     }
 
-    /// The acceptance criterion for §1, checked against WebKit rather than
-    /// against our own string order: a template's ordinary CSS must beat our
+    /// The layering checked against WebKit rather than against our own string
+    /// order: a template's ordinary CSS must beat our
     /// layered defaults. Page count is the observable — if the template's much
     /// larger type applies, the same text needs materially more pages.
     @Test func templateCSSOverridesTheLayeredDefaults() throws {
@@ -339,7 +340,7 @@ struct WebKitPDFSmokeTest {
         }
     }
 
-    // MARK: - Page furniture (spec §5)
+    // MARK: - Page furniture
 
     /// The document used for furniture checks: long enough to paginate, and
     /// made of tokens that are easy to find in extracted text.
@@ -447,7 +448,7 @@ struct WebKitPDFSmokeTest {
         return "data:image/png;base64,\(base64)"
     }
 
-    // MARK: - Slicing correctness (spec §7 regression)
+    // MARK: - Slicing correctness (regression)
 
     /// The load-bearing check for the whole slice-and-assemble approach,
     /// promoted from a scratch script: every line of a numbered document must

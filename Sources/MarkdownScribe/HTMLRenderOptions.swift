@@ -88,7 +88,7 @@ public struct HTMLRenderOptions: Sendable {
 
     /// Recognize `:::verse` fenced blocks, which preserve every line break,
     /// blank line, tab, and space exactly as written while still parsing
-    /// CommonMark inline emphasis (see the verse block directive spec).
+    /// CommonMark inline emphasis.
     ///
     /// Off by default: verse is a non-CommonMark extension, so a consumer opts
     /// in rather than discovering that `:::` in their documents has acquired a

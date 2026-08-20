@@ -113,7 +113,7 @@ struct PDFPaginatorTests {
     }
 }
 
-// MARK: - Break quality (spec §4)
+// MARK: - Break quality
 
 @Suite("PDF break quality")
 struct PDFBreakQualityTests {

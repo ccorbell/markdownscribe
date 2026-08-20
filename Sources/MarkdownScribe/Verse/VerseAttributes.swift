@@ -2,26 +2,26 @@
 //  VerseAttributes.swift
 //  MarkdownScribe
 //
-//  The `{key=value key2="value with spaces"}` attribute list (spec §4).
+//  The `{key=value key2="value with spaces"}` attribute list.
 //
 
 /// A verse block's parsed attribute list.
 ///
-/// Order matters for emission: the spec's Example 16 shows registered keys
-/// ahead of vendor keys regardless of source order, so `ordered` returns
-/// registered keys first (in registry order) and everything else after, in
-/// source order. Unrecognized keys are carried through rather than dropped —
-/// §4.2 requires a parser to make every attribute available and a renderer to
-/// ignore, not reject, keys it doesn't know.
+/// Order matters for emission: registered keys come ahead of vendor keys
+/// regardless of source order, so `ordered` returns registered keys first (in
+/// registry order) and everything else after, in source order. Unrecognized
+/// keys are carried through rather than dropped — every attribute stays
+/// available to a consumer, and a renderer ignores, rather than rejects, keys
+/// it doesn't know.
 struct VerseAttributes {
 
-    /// Keys this spec version registers (§4.3), in emission order.
+    /// The registered keys, in emission order.
     static let registeredKeys = ["tabstops", "wrap"]
 
     static let empty = VerseAttributes(pairs: [])
 
     /// Key–value pairs in source order, keys lowercased, duplicates already
-    /// resolved (last occurrence wins, §4.1).
+    /// resolved (last occurrence wins).
     private let pairs: [(key: String, value: String)]
 
     init(pairs: [(key: String, value: String)]) {
@@ -45,7 +45,7 @@ struct VerseAttributes {
 
     /// Parses an attribute list. `text` starts at the opening brace.
     ///
-    /// A malformed list MUST NOT invalidate the fence (§4.1): parsing recovers
+    /// A malformed list never invalidates the fence: parsing recovers
     /// by skipping what it can't read and appending a diagnostic, and the block
     /// is still a verse block.
     static func parse(_ text: Substring, diagnostics: inout [String]) -> VerseAttributes {
@@ -72,7 +72,7 @@ struct VerseAttributes {
                 index = text.index(after: index)
                 continue
             }
-            // Key: ASCII letters, digits, hyphen (§4.1).
+            // Key: ASCII letters, digits, hyphen.
             let keyStart = index
             while index < end, text[index].isASCIILetterDigitOrHyphen {
                 index = text.index(after: index)
@@ -135,7 +135,7 @@ struct VerseAttributes {
                 value = String(text[valueStart..<index])
             }
 
-            // Last occurrence wins (§4.1): drop any earlier same-key pair, and
+            // Last occurrence wins: drop any earlier same-key pair, and
             // append so the winner also carries the later source position.
             pairs.removeAll { $0.key == key }
             pairs.append((key: key, value: value))

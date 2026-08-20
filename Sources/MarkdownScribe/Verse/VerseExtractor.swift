@@ -14,7 +14,7 @@ struct VerseExtraction {
     let source: String
     /// Extracted blocks, indexed by the number in their sentinel.
     let blocks: [VerseBlock]
-    /// Recoverable problems worth surfacing to a batch tool (§3.3, §4.1, §6.1).
+    /// Recoverable problems worth surfacing to a batch tool.
     /// A live preview should ignore these; nothing here is fatal.
     let diagnostics: [String]
 
@@ -41,7 +41,7 @@ struct VerseExtraction {
 /// ```
 ///
 /// The sentinel parses as an ordinary paragraph and therefore lands inside any
-/// container the fence was in (`<blockquote>`, §6.1); `VerseHTML` then swaps
+/// container the fence was in (a `<blockquote>`, say); `VerseHTML` then swaps
 /// `<p>sentinel</p>` for the rendered verse. Going through a sentinel rather
 /// than injecting raw HTML into the source keeps verse independent of
 /// `HTMLRenderOptions.rawHTMLPolicy`, which would otherwise silently destroy
@@ -121,7 +121,7 @@ enum VerseExtractor {
     // MARK: - Block parsing
 
     /// Consumes lines from `cursor` up to and including the closing fence,
-    /// leaving `cursor` one past it. Recurses for nested blocks (§3.4).
+    /// leaving `cursor` one past it. Recurses for nested blocks.
     private static func parseBlock(fence: VerseOpeningFence,
                                    depth: Int,
                                    lines: [SourceLine],
@@ -146,7 +146,7 @@ enum VerseExtractor {
                 return VerseBlock(attributes: fence.attributes, lines: verseLines)
             }
 
-            // A nested opener (§3.4). Its own closer is found by the recursion,
+            // A nested opener. Its own closer is found by the recursion,
             // and it renders as a nested container inside this block.
             var nestedDiagnostics: [String] = []
             if let nested = VerseFence.opening(lineBody, diagnostics: &nestedDiagnostics) {
@@ -165,7 +165,7 @@ enum VerseExtractor {
             cursor += 1
         }
 
-        // Ran off the end of the document (§3.3). Legal — the block extends to
+        // Ran off the end of the document. Legal — the block extends to
         // EOF — but worth a diagnostic for batch tools. A live preview relies on
         // this case constantly while the author is still typing.
         diagnostics.append("Verse block is not closed before the end of the document.")
@@ -180,7 +180,7 @@ enum VerseExtractor {
         let leading = line.prefix { $0 == " " || $0 == "\t" }
         let afterLeading = line[leading.endIndex...]
 
-        // A host-dialect directive line is a directive, not a verse line (§5.5).
+        // A host-dialect directive line is a directive, not a verse line.
         if afterLeading.first == "@",
            let second = afterLeading.dropFirst().first, second.isLetter {
             return .directive(source: String(afterLeading))
@@ -229,17 +229,16 @@ enum VerseExtractor {
         return range.count
     }
 
-    // MARK: - Blockquote containers (§6.1)
+    // MARK: - Blockquote containers
 
-    /// Number of blockquote markers the line opens with. The column-zero rule
-    /// of §3.1 applies to the line *after* container-marker stripping, so this
-    /// is what "column zero" is measured from.
+    /// Number of blockquote markers the line opens with. The column-zero fence
+    /// rule applies to the line *after* container-marker stripping, so this is
+    /// what "column zero" is measured from.
     ///
     /// List-item content indentation is deliberately **not** handled: doing it
     /// correctly means reimplementing CommonMark's container-continuation
-    /// rules, and the spec itself flags the misalignment hazard there (§6.1).
-    /// A verse block inside a list item degrades to ordinary paragraph
-    /// rendering.
+    /// rules, where the content alignment is genuinely ambiguous. A verse
+    /// block inside a list item degrades to ordinary paragraph rendering.
     static func quoteDepth(_ line: Substring) -> Int {
         var remainder = line
         var depth = 0
@@ -282,7 +281,7 @@ enum VerseExtractor {
     // MARK: - Line splitting
 
     /// A source line and the terminator that followed it (empty at EOF without
-    /// a trailing newline). CRLF, LF, and CR are each one line ending (§5.6),
+    /// a trailing newline). CRLF, LF, and CR are each one line ending,
     /// and the original terminator is preserved on round trip.
     struct SourceLine {
         var content: String

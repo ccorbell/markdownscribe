@@ -2,10 +2,10 @@
 //  VerseTests.swift
 //  MarkdownScribeTests
 //
-//  Conformance suite for the verse block directive spec (v0.1). The cases in
-//  `VerseSpecExampleTests` are the spec's §8 examples transcribed verbatim —
-//  source and expected HTML — and are the contract. The other suites cover the
-//  machinery underneath.
+//  Conformance suite for the `:::verse` block directive. The cases in
+//  `VerseConformanceTests` are paired source and expected HTML, and are the
+//  contract for what verse renders to. The other suites cover the machinery
+//  underneath.
 //
 
 import Testing
@@ -16,9 +16,9 @@ private func renderVerse(_ markdown: String) -> String {
         .renderFragment(markdown: markdown)
 }
 
-@Suite struct VerseSpecExampleTests {
+@Suite struct VerseConformanceTests {
 
-    @Test func example1_minimalBlock() {
+    @Test func minimalBlock() {
         #expect(renderVerse("""
         :::verse
         The sea is calm tonight.
@@ -33,7 +33,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example2_leadingWhitespacePreserved() {
+    @Test func leadingWhitespacePreserved() {
         #expect(renderVerse("""
         :::verse
         No jesses to bate
@@ -50,7 +50,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example3_blankLinesAreContent() {
+    @Test func blankLinesAreContent() {
         #expect(renderVerse("""
         :::verse
         first
@@ -69,7 +69,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example4_trailingBlankLinesPreserved() {
+    @Test func trailingBlankLinesPreserved() {
         #expect(renderVerse("""
         :::verse
         alone
@@ -86,7 +86,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example5_inlineEmphasisInsideIndentedLine() {
+    @Test func inlineEmphasisInsideIndentedLine() {
         #expect(renderVerse("""
         :::verse
         I was ready, I was singing
@@ -103,7 +103,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example6_interiorTabForSplitLineAlignment() {
+    @Test func interiorTabForSplitLineAlignment() {
         #expect(renderVerse("""
         :::verse
         It was a stately church\ta public memorial
@@ -118,7 +118,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example7_tabstopsAttribute() {
+    @Test func tabstopsAttribute() {
         #expect(renderVerse("""
         :::verse {tabstops="0,28"}
         a teaspoon\ta stalk of celery
@@ -133,7 +133,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example8_blockSyntaxIsInactive() {
+    @Test func blockSyntaxIsInactive() {
         #expect(renderVerse("""
         :::verse
         # not a heading
@@ -150,7 +150,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example9_hardBreakInactiveTrailingSpacesPreserved() {
+    @Test func hardBreakInactiveTrailingSpacesPreserved() {
         // The two trailing spaces are the whole point of this example, so they
         // are spelled out rather than left invisible in a multiline literal
         // (where an editor's trim-on-save would silently gut the test).
@@ -164,7 +164,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example10_escapedClosingFence() {
+    @Test func escapedClosingFence() {
         #expect(renderVerse("""
         :::verse
         \\::: is not a fence
@@ -177,7 +177,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example11_nestingWithLongerFence() {
+    @Test func nestingWithLongerFence() {
         #expect(renderVerse("""
         ::::verse
         outer
@@ -198,7 +198,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example12_emptyBlock() {
+    @Test func emptyBlock() {
         #expect(renderVerse("""
         :::verse
         :::
@@ -209,7 +209,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example13_unterminatedBlockRunsToEndOfDocument() {
+    @Test func unterminatedBlockRunsToEndOfDocument() {
         #expect(renderVerse("""
         :::verse
         no closing fence
@@ -221,13 +221,12 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example14_indentedFenceIsNotAFence() {
-        // The spec's expected HTML keeps the source line breaks, which assumes
+    @Test func indentedFenceIsNotAFence() {
+        // The expected HTML here keeps the source line breaks, which assumes
         // a newline-preserving soft break. MarkdownScribe defaults to
-        // `softBreak: .space` (CommonMark's own behavior), so this one example
-        // is rendered with `.newline` to compare against the spec as written.
-        // The point under test — that an indented fence is inert — is the same
-        // either way.
+        // `softBreak: .space` (CommonMark's own behavior), so this one case is
+        // rendered with `.newline` to match. The point under test — that an
+        // indented fence is inert — is the same either way.
         let renderer = HTMLRenderer(options: HTMLRenderOptions(softBreak: .newline,
                                                                verseBlocks: true))
         #expect(renderer.renderFragment(markdown: """
@@ -242,7 +241,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example15_insideABlockquote() {
+    @Test func insideABlockquote() {
         #expect(renderVerse("""
         > :::verse
         > epigraph
@@ -259,7 +258,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example16_unrecognizedAttributeIgnoredNotAnError() {
+    @Test func unrecognizedAttributeIgnoredNotAnError() {
         #expect(renderVerse("""
         :::verse {vendor-thing=7 wrap=hang}
         line
@@ -272,7 +271,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example17_emphasisDoesNotSpanLines() {
+    @Test func emphasisDoesNotSpanLines() {
         #expect(renderVerse("""
         :::verse
         *unclosed
@@ -287,7 +286,7 @@ private func renderVerse(_ markdown: String) -> String {
         """)
     }
 
-    @Test func example18_caseInsensitiveInfoWord() {
+    @Test func caseInsensitiveInfoWord() {
         #expect(renderVerse("""
         :::VERSE
         line
@@ -362,7 +361,7 @@ private func renderVerse(_ markdown: String) -> String {
     }
 
     @Test func fencesInsideCodeBlocksAreNotExtracted() {
-        // The spec document itself shows `:::verse` inside code samples.
+        // Documentation about verse shows `:::verse` inside code samples.
         #expect(renderVerse("""
         ```
         :::verse
@@ -492,7 +491,7 @@ private func renderVerse(_ markdown: String) -> String {
     }
 
     @Test func directiveLineInsideVerseIsADirectiveNotAVerseLine() {
-        // §5.5: a verse block does not shadow host-dialect directives.
+        // A verse block does not shadow host-dialect directives.
         let renderer = HTMLRenderer(options: HTMLRenderOptions(verseBlocks: true),
                                     customizing: SceneBreaks())
         let rendered = renderer.renderFragment(markdown: """

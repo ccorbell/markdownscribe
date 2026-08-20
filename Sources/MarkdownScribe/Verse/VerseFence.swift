@@ -2,7 +2,7 @@
 //  VerseFence.swift
 //  MarkdownScribe
 //
-//  Fence recognition for the `:::verse` block directive (spec §3.1–§3.2).
+//  Fence recognition for the `:::verse` block directive.
 //
 
 /// An opening `:::verse` fence: the length of its colon run (which a closing
@@ -19,7 +19,7 @@ struct VerseOpeningFence {
 /// so "column zero" means column zero of what these see.
 enum VerseFence {
 
-    /// The info word, matched case-insensitively (§3.1).
+    /// The info word, matched case-insensitively.
     static let infoWord = "verse"
 
     /// Recognizes an opening fence: three or more colons, immediately followed
@@ -27,9 +27,8 @@ enum VerseFence {
     /// an attribute list, optionally then trailing whitespace — and nothing
     /// else.
     ///
-    /// The line MUST begin at column zero: an indented fence is not a fence
-    /// (§3.1, Example 14). Leading whitespace is therefore rejected outright
-    /// rather than trimmed.
+    /// The line must begin at column zero: an indented fence is not a fence.
+    /// Leading whitespace is therefore rejected outright rather than trimmed.
     static func opening(_ line: Substring,
                         diagnostics: inout [String]) -> VerseOpeningFence? {
         var index = line.startIndex
@@ -65,8 +64,7 @@ enum VerseFence {
     }
 
     /// Recognizes a closing fence for an opening run of `colonCount` colons:
-    /// a column-zero run of at least that many colons, then only whitespace
-    /// (§3.2).
+    /// a column-zero run of at least that many colons, then only whitespace.
     static func isClosing(_ line: Substring, forOpeningRun colonCount: Int) -> Bool {
         var index = line.startIndex
         var colons = 0
@@ -81,7 +79,7 @@ enum VerseFence {
     /// True when a line opens or closes a CommonMark fenced code block, and the
     /// fence character/run length if so. The extractor uses this to skip over
     /// code blocks — otherwise a `:::verse` line *shown as a code sample* would
-    /// be extracted as real verse (the spec document itself would trip this).
+    /// be extracted as real verse (documentation about verse would trip this).
     ///
     /// Unlike verse fences, code fences may be indented up to three spaces, so
     /// leading whitespace is tolerated here.

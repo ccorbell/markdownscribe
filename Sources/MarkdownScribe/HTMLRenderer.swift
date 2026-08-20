@@ -124,7 +124,7 @@ public struct HTMLRenderer {
         }
 
         if let verse, !verse.isEmpty {
-            // A directive line inside verse (§5.5) needs directive parsing on
+            // A directive line inside verse needs directive parsing on
             // even if the caller didn't ask for it document-wide — otherwise
             // the line would silently render as literal text.
             let directiveOptions = parseOptions.union(.parseBlockDirectives)
@@ -208,9 +208,10 @@ private final class Emitter: MarkupVisitor {
     /// swift-markdown exposes no inline-only parser, so the line is parsed as a
     /// whole document and its single paragraph's *children* are emitted —
     /// dropping the `<p>` wrapper while keeping every customizing hook. Block
-    /// syntax is neutralized first (verse spec §5.3; a definition's content
-    /// needs the same treatment, since `:   - not a list` strips to a line that
-    /// would otherwise parse as one), and leading/trailing whitespace was
+    /// syntax is neutralized first (it is inactive inside verse, and a
+    /// definition's content needs the same treatment, since `:   - not a list`
+    /// strips to a line that would otherwise parse as one), and
+    /// leading/trailing whitespace was
     /// already split off by the extractor, so a paragraph is what we get for
     /// any ordinary line.
     ///

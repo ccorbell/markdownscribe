@@ -2,8 +2,7 @@
 //  VerseHTML.swift
 //  MarkdownScribe
 //
-//  Verse block → HTML, and the splice that puts it back into the fragment
-//  (spec §7).
+//  Verse block → HTML, and the splice that puts it back into the fragment.
 //
 
 /// Renders extracted verse blocks and substitutes them for their sentinels.
@@ -20,18 +19,18 @@ enum VerseHTML {
 
     // MARK: - Emission
 
-    /// A verse block as a container element with one element per line (§7.1).
+    /// A verse block as a container element with one element per line.
     ///
     /// Blank lines emit empty line elements rather than being omitted, so
     /// vertical spacing is a consequence of the content and not of a stylesheet
     /// rule. Whitespace is emitted literally — never as `&nbsp;` — because
-    /// entity substitution defeats selection, search, and screen readers
-    /// (§7.2); `white-space: pre-wrap` in the stylesheet is what preserves it.
+    /// entity substitution defeats selection, search, and screen readers;
+    /// `white-space: pre-wrap` in the stylesheet is what preserves it.
     ///
-    /// Note: §7.5 suggests the container carry a role identifying it as verse,
-    /// but the §8 conformance examples emit none, and matching them exactly is
-    /// what makes the suite meaningful. Accessibility affordances are left to
-    /// the stylesheet's `.verse` hook.
+    /// Note: no ARIA role is emitted on the container. The conformance cases
+    /// expect none, and matching them exactly is what makes the suite
+    /// meaningful. Accessibility affordances are left to the stylesheet's
+    /// `.verse` hook.
     static func html(for block: VerseBlock, renderers: Renderers) -> String {
         var output = "<div class=\"verse\""
         for (key, value) in block.attributes.ordered {
@@ -63,12 +62,11 @@ enum VerseHTML {
 
     /// Backslash-escapes the first character of a verse line's core when — and
     /// only when — the line would otherwise open a block construct. Block
-    /// syntax is inactive inside verse (§5.3): a line beginning `#`, `-`, or
-    /// `>` is a verse line whose first character is that literal character
-    /// (Example 8).
+    /// syntax is inactive inside verse: a line beginning `#`, `-`, or `>` is a
+    /// verse line whose first character is that literal character.
     ///
     /// Deliberately pattern-gated rather than blanket-escaping every
-    /// punctuation opener: `*all is calm,*` (Example 5) must still be emphasis,
+    /// punctuation opener: `*all is calm,*` must still be emphasis,
     /// and it is only `*` **followed by a space** that starts a list. Setext
     /// headings can't arise because each line is parsed on its own, and
     /// indented code blocks can't because leading whitespace was split off
