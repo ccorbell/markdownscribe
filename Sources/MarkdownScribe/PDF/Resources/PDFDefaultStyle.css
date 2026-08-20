@@ -1,0 +1,234 @@
+/*
+ *  PDFDefaultStyle.css — MarkdownScribe's default print typography.
+ *
+ *  This file is injected wrapped in `@layer markdownscribe.base { … }`, so
+ *  every rule here loses to any unlayered rule a template declares. Write it
+ *  as ordinary CSS; the layer is added at injection time (PDFStyle.swift).
+ *
+ *  Sizes are in points because the output is paged media. `--ms-body-size` is
+ *  substituted from PDFStyle.bodyPointSize before injection.
+ *
+ *  Meant to be edited by eye. Keep it small enough to read in one screen.
+ */
+
+:root {
+    --ms-body-size: 11pt;
+    --ms-line-height: 1.45;
+    --ms-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia,
+                "Times New Roman", serif;
+    --ms-mono: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --ms-rule: #b8b8b8;
+    --ms-quiet: #555;
+}
+
+body {
+    font-family: var(--ms-serif);
+    font-size: var(--ms-body-size);
+    line-height: var(--ms-line-height);
+    color: #000;
+    /* Justification without good hyphenation reads worse than ragged-right,
+       and WebKit's hyphenation is not reliable enough here to buy the trade.
+       `start`, not `left`: in a right-to-left document the ragged edge belongs
+       on the other side. */
+    text-align: start;
+    hyphens: none;
+    /* Declared for correctness even though our own paginator enforces these
+       (WebKit's createPDF ignores them); this file is also a valid stylesheet
+       for anything else that prints the same HTML. */
+    orphans: 2;
+    widows: 2;
+}
+
+/* Paragraphs: indent successive paragraphs rather than space them — the
+   book convention. The first paragraph after a heading or break is flush. */
+p {
+    margin: 0;
+    text-indent: 1.5em;
+}
+
+p:first-child,
+h1 + p, h2 + p, h3 + p, h4 + p, h5 + p, h6 + p,
+blockquote + p,
+hr + p,
+figure + p,
+pre + p {
+    text-indent: 0;
+}
+
+/* Headings: print scale is much tighter than screen scale. h1–h3 stay
+   distinct; h4–h6 differ mostly in weight and case, not size. */
+h1, h2, h3, h4, h5, h6 {
+    font-family: var(--ms-serif);
+    font-weight: 600;
+    line-height: 1.2;
+    /* Advisory — our paginator does the real work (see PDFPaginator). */
+    break-after: avoid;
+    break-inside: avoid;
+    margin: 1.6em 0 0.6em;
+}
+
+h1 { font-size: 1.65em; margin-top: 0; }
+h2 { font-size: 1.3em; }
+h3 { font-size: 1.1em; }
+h4 { font-size: 1em; }
+h5 { font-size: 1em; font-weight: 500; font-style: italic; }
+h6 { font-size: 0.9em; font-weight: 500; text-transform: uppercase;
+     letter-spacing: 0.06em; }
+
+/* Lists */
+ul, ol { margin: 0.6em 0; padding-left: 1.6em; }
+li { margin: 0.15em 0; }
+li > p { text-indent: 0; }
+li p + p { text-indent: 1.5em; }
+
+/* Blockquotes: indented and slightly smaller, no screen-style side bar. */
+blockquote {
+    margin: 0.9em 1.8em;
+    font-size: 0.95em;
+    color: var(--ms-quiet);
+}
+blockquote p { text-indent: 0; }
+blockquote p + p { text-indent: 1.5em; }
+
+/* Code: monospace steps down because monospace faces run large at the same
+   nominal size. No syntax colors — this is print. */
+code, kbd, samp {
+    font-family: var(--ms-mono);
+    font-size: 0.9em;
+}
+
+pre {
+    font-family: var(--ms-mono);
+    font-size: 0.85em;
+    line-height: 1.35;
+    margin: 0.9em 0;
+    padding: 0.6em 0.8em;
+    border: 0.5pt solid var(--ms-rule);
+    border-radius: 2pt;
+    /* Long lines must wrap: there is no horizontal scrolling on paper. */
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    break-inside: avoid;
+}
+pre code { font-size: 1em; }
+
+/* Tables */
+table {
+    border-collapse: collapse;
+    margin: 0.9em 0;
+    font-size: 0.95em;
+    width: 100%;
+    break-inside: avoid;
+}
+th, td {
+    border-bottom: 0.5pt solid var(--ms-rule);
+    padding: 0.35em 0.5em;
+    /* Logical, not physical: flips with the writing direction. */
+    text-align: start;
+    vertical-align: top;
+}
+th { font-weight: 600; border-bottom-width: 1pt; }
+
+/* Images and figures never split across a page. */
+img {
+    max-width: 100%;
+    height: auto;
+    break-inside: avoid;
+}
+figure { margin: 1em 0; break-inside: avoid; }
+figcaption {
+    font-size: 0.85em;
+    color: var(--ms-quiet);
+    text-align: center;
+    margin-top: 0.4em;
+}
+
+/* Rules. A plain `hr` is a thin centered rule; Bel Writer's `@scenebreak`
+   directive emits `<hr class="scene-break">`, which is an asterism instead —
+   invisible rule, spaced asterisks. */
+hr {
+    border: none;
+    border-top: 0.5pt solid var(--ms-rule);
+    width: 30%;
+    margin: 1.4em auto;
+}
+
+hr.scene-break {
+    border: none;
+    width: auto;
+    margin: 1.2em 0;
+    text-align: center;
+    break-after: avoid;
+}
+hr.scene-break::after {
+    content: "* * *";
+    letter-spacing: 0.6em;
+    color: var(--ms-quiet);
+    font-size: 0.9em;
+}
+
+/* Links print as plain text — a colored underline is meaningless on paper,
+   and the URL is not shown (a later phase may add real PDF link annotations). */
+a { color: inherit; text-decoration: none; }
+
+/* Footnotes, as emitted by the renderer's footnote support. */
+.footnotes {
+    font-size: 0.85em;
+    color: var(--ms-quiet);
+    margin-top: 1.6em;
+    padding-top: 0.6em;
+    border-top: 0.5pt solid var(--ms-rule);
+}
+.footnotes p { text-indent: 0; }
+sup { line-height: 0; }
+
+/* Definition lists */
+dl { margin: 1em 0; }
+dt {
+    font-weight: 600;
+    margin-top: 0.6em;
+    /* A term stranded at the foot of a page is an orphaned heading by another
+       name. Advisory — our paginator does the real work (see PDFPaginator). */
+    break-after: avoid;
+}
+dt:first-child { margin-top: 0; }
+dd { margin: 0 0 0 1.6em; }
+
+/* Verse blocks (`:::verse`). The line elements are emitted as <span>, so they
+   must be made block-level here — the renderer emits structure, the stylesheet
+   decides layout. `pre-wrap` is what preserves the leading, interior, and
+   trailing whitespace the author typed; never substitute &nbsp; for it, which
+   would defeat selection, search, and screen readers. */
+.verse {
+    margin: 1.2em 0;
+    tab-size: 4;
+    -moz-tab-size: 4;
+}
+.verse-line {
+    display: block;
+    white-space: pre-wrap;
+    text-indent: 0;
+    /* A blank line is content, and an empty element has no height of its own. */
+    min-height: 1em;
+}
+
+/* Long-line wrapping. A wrapped continuation that looks like a new verse line
+   misreports the poem's line count, so continuations are set apart. `hang` is
+   the default per spec §7.4 and the convention of printed poetry. */
+.verse-line,
+.verse[data-wrap="hang"] .verse-line {
+    padding-left: 2em;
+    text-indent: -2em;
+}
+.verse[data-wrap="flush"] .verse-line {
+    padding-left: 0;
+    text-indent: 0;
+}
+.verse[data-wrap="none"] .verse-line {
+    white-space: pre;
+    padding-left: 0;
+    text-indent: 0;
+}
+
+/* Verse should not be broken across pages if it can be helped. */
+.verse { break-inside: avoid-page; }

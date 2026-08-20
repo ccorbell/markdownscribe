@@ -1,0 +1,250 @@
+/* MarkdownScribe — default screen/web typography for rendered Markdown.
+
+   The partner to PDFDefaultStyle.css: that one sets a page, this one sets a
+   web page. Injected inside `@layer markdownscribe.base`, so every rule here
+   loses to any unlayered rule a caller contributes, whatever the source order.
+
+   Colours are deliberately expressed against `currentColor` and `transparent`
+   rather than the system keywords (`Canvas`, `CanvasText`). The page's ink and
+   ground are the caller's choice — they may be set, or left to the UA — and
+   `color-mix(… currentColor …)` follows whichever it turns out to be. Using
+   `CanvasText` here would make a page with a dark background grow light rules
+   and pale quotes it never asked for. */
+
+body {
+  margin: 0;
+  font-family: ui-serif, "New York", Georgia, serif;
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Headings */
+
+h1, h2, h3, h4, h5, h6 {
+  font-family: inherit;
+  line-height: 1.25;
+  margin: 1.8em 0 0.6em;
+  font-weight: 600;
+}
+
+h1 { font-size: 1.9em; margin-top: 0.8em; }
+h2 { font-size: 1.5em; }
+h3 { font-size: 1.25em; }
+h4 { font-size: 1.1em; }
+h5 { font-size: 1em; }
+h6 { font-size: 0.95em; opacity: 0.75; }
+
+/* Prose */
+
+p {
+  margin: 0 0 1em;
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+blockquote {
+  margin: 1.2em 0;
+  padding: 0.1em 0 0.1em 1.1em;
+  border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent);
+  opacity: 0.85;
+}
+
+hr {
+  border: none;
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  margin: 2.2em auto;
+  width: 60%;
+}
+
+/* Scene break directive: an asterism rather than a rule. */
+hr.scene-break {
+  border: none;
+  width: auto;
+  margin: 2em 0;
+  text-align: center;
+}
+
+hr.scene-break::after {
+  content: "\2042";
+  font-size: 1.1em;
+  opacity: 0.7;
+}
+
+/* Code */
+
+code, pre {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.88em;
+}
+
+code {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+
+pre {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 8px;
+  padding: 0.9em 1.1em;
+  overflow-x: auto;
+  line-height: 1.5;
+}
+
+/* The size lands once, on the `pre`; the nested `code` inherits it rather
+   than compounding. */
+pre code {
+  background: none;
+  border-radius: 0;
+  padding: 0;
+  font-size: 1em;
+}
+
+/* A whole document set verbatim (a .txt or source file). It reuses <pre> for
+   the semantics, not the look: the card chrome above frames a snippet set
+   inside prose, and a page-length bordered card reads as a mistake. Long lines
+   wrap rather than scroll the page sideways, since here they are the content. */
+pre.plain-text-document {
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  overflow-x: visible;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+/* Lists */
+
+ul, ol {
+  margin: 0 0 1em;
+  padding-left: 1.6em;
+}
+
+li {
+  margin: 0.15em 0;
+}
+
+li > ul, li > ol {
+  margin-bottom: 0;
+}
+
+li input[type="checkbox"] {
+  margin-right: 0.35em;
+  vertical-align: -0.1em;
+}
+
+/* Definition lists.
+
+   Indenting the definition rather than the term is what makes the term the
+   scannable edge of the list — the shape a glossary is read in. */
+
+dl {
+  margin: 0 0 1em;
+}
+
+dt {
+  font-weight: 600;
+  margin-top: 0.7em;
+}
+
+dt:first-child {
+  margin-top: 0;
+}
+
+dd {
+  margin: 0 0 0 1.6em;
+}
+
+/* Tables */
+
+table {
+  border-collapse: collapse;
+  margin: 1.2em 0;
+  font-size: 0.95em;
+  max-width: 100%;
+}
+
+th, td {
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  padding: 0.4em 0.75em;
+  /* Logical, not physical: flips with the writing direction. */
+  text-align: start;
+}
+
+thead th {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  font-weight: 600;
+}
+
+/* Images */
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Verse blocks (`:::verse`).
+
+   The renderer emits a container plus one <span class="verse-line"> per line;
+   making those block-level is this stylesheet's job. `pre-wrap` preserves the
+   leading, interior, and trailing whitespace exactly as typed — deliberately
+   not &nbsp; substitution, which would break text selection, in-page find, and
+   screen readers. */
+
+.verse {
+  margin: 1.4em 0;
+  tab-size: 4;
+  -moz-tab-size: 4;
+}
+
+.verse-line {
+  display: block;
+  white-space: pre-wrap;
+  /* A blank line is content, and an empty element has no height. */
+  min-height: 1em;
+}
+
+/* Wrapped continuations are set apart so a reader can tell them from a real
+   verse line — in metrical verse the line count is load-bearing. `hang` is the
+   default. */
+.verse-line,
+.verse[data-wrap="hang"] .verse-line {
+  padding-left: 2em;
+  text-indent: -2em;
+}
+
+.verse[data-wrap="flush"] .verse-line {
+  padding-left: 0;
+  text-indent: 0;
+}
+
+.verse[data-wrap="none"] .verse-line {
+  white-space: pre;
+  padding-left: 0;
+  text-indent: 0;
+}
+
+/* Print — for someone who prints the exported page from a browser. This is
+   not the PDF export path, which has its own stylesheet and its own pagination. */
+
+@media print {
+  a {
+    text-decoration: none;
+  }
+
+  pre, blockquote, table, img, .verse {
+    break-inside: avoid;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    break-after: avoid;
+  }
+}
