@@ -1,0 +1,138 @@
+# MarkdownScribe
+
+A UI-agnostic Swift library for parsing Markdown and converting it to other
+formats — HTML and paginated PDF — plus **`mdscribe`**, a command-line tool
+built on it.
+
+It is built on [swift-markdown](https://github.com/swiftlang/swift-markdown),
+which it re-exports: one `import MarkdownScribe` gives you the full document
+AST alongside the renderers, and nothing in the package re-parses a document
+you have already parsed. There are no UI-framework imports, so the library
+suits an app, a server, or a script equally.
+
+## Products
+
+| Product | Kind | What it is |
+|---|---|---|
+| `MarkdownScribe` | static library | The parser, renderers and analysis utilities. |
+| `mdscribe` | executable | A CLI converter over the library — see [its README](Sources/mdscribe/README.md). |
+
+The CLI ships in the same package as the library it converts with, so a change
+to the output can be exercised against real files without an app in the way.
+Depending on the library product does not build it.
+
+## Requirements
+
+Swift 6.1 · macOS 14+ / iOS 17+ / visionOS 1+. The PDF engine additionally
+needs WebKit. `mdscribe` itself is developed and used on macOS.
+
+## Installation
+
+```swift
+.package(url: "https://github.com/ccorbell/markdownscribe.git", from: "1.0.0")
+```
+
+```swift
+.product(name: "MarkdownScribe", package: "MarkdownScribe")
+```
+
+## Using the library
+
+Markdown in, a complete HTML document out:
+
+```swift
+import MarkdownScribe
+
+let html = HTMLRenderer().render(markdown: source)
+```
+
+`renderFragment(markdown:)` returns body content only, for callers that own
+their outer wrapper.
+
+**Options** are conservative by default — close to CommonMark, apart from two
+source conventions this package adds, which stay off until asked for:
+
+```swift
+var options = HTMLRenderOptions()
+options.verseBlocks = true       // ::: verse fenced blocks
+options.definitionLists = true   // PHP Markdown Extra-style term/: definition
+let renderer = HTMLRenderer(options: options)
+```
+
+**Styling and wrappers** are a separate concern from rendering. `HTMLDocument`
+is the outer wrapper — the built-in minimal one, or your own complete HTML file
+as a template, with `${body}` and `${name}` substitution. `HTMLStyle` turns a
+handful of user-facing choices into the CSS and `<link>` elements that go in
+its head:
+
+```swift
+let style = HTMLStyle(bodyFont: .family("Georgia, serif"),
+                      backgroundColor: "#fdfdfd")
+let page = HTMLRenderer().render(markdown: source,
+                                 in: HTMLDocument(language: "en").applying(style))
+```
+
+**PDF** takes the rendered HTML and paginates it:
+
+```swift
+let pdf = try WebKitPDFRenderer().renderPDF(
+    html: page,
+    pageSetup: PDFPageSetup(pageSize: .a4, margins: .uniform(pt: 72)))
+```
+
+**Analysis** utilities work off the parsed document:
+
+```swift
+let document = parse(source)
+let outline = DocumentOutline(from: document)      // heading tree, anchor-compatible
+let words = PlainText.wordCount(of: document)
+let minutes = PlainText.readingTime(of: document)
+```
+
+## What it renders
+
+- **CommonMark + GitHub-flavored** — tables, strikethrough, task lists,
+  autolinks — with heading anchors, configurable soft-break and raw-HTML
+  policies, and always-on escaping.
+- **Front matter** — a leading `---` block of flat `key: value` pairs, stripped
+  from the output and fed to `${name}` substitution. It carries *editorial
+  metadata only* (`title`, `author`, `subject`, `keywords`): page setup and
+  styling come from the caller, so one source converts the same way everywhere.
+- **Verse blocks** (`:::verse`) and **definition lists**, both opt-in, both
+  implemented as a source pre-pass and sentinel splice because the
+  swift-markdown AST is closed to new node types.
+- **Images**, three ways: embed as `data:` URIs, preserve every `src` as
+  written, or collect into a sidecar folder. Collection *plans* the copy rather
+  than performing it, since only the host can acquire a sandbox scope.
+- **PDF** with named page sizes, orientation, margins, running heads and page
+  numbers.
+- A **customization seam** (`HTMLRenderCustomizing`) of optional per-node hooks,
+  including a first-class one for block directives; return `nil` from any of
+  them to fall back to the default emitter.
+
+Both default stylesheets ship as real `.css` resources, wrapped in
+`@layer markdownscribe.base` so that a caller's own CSS wins without having to
+know this package exists.
+
+### About the PDF engine
+
+`WKWebView.createPDF` is a *snapshot* API: it ignores `@page` and emits a single
+page as tall as the whole document. Pagination is therefore this package's own
+job — measure, paginate, slice, assemble — with break candidates scored by
+penalty rather than taken greedily, and pages drawn with `CGPDFContext`. There
+is no PDFKit in the generation path, so the engine runs with no windowing
+session and emits exactly the geometry it computed.
+
+## Building and testing
+
+```
+swift build            # library + CLI
+swift test             # the whole suite
+swift run mdscribe …   # build and run the CLI
+```
+
+The test suite is fixture-based for rendering conformance (paired `.md`/`.html`
+files), with further suites for options, customizing, escaping, analysis,
+round-tripping, verse, definition lists, source formatting, images, HTML style
+and PDF. The PDF suites include one that measures rendered *ink*, because a
+uniform scaling error stays invisible to any test counting pages or characters.
