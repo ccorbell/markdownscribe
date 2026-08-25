@@ -5,13 +5,14 @@ import PackageDescription
 let package = Package(
     name: "MarkdownScribe",
     platforms: [
-        // macOS is the primary target; the core is pure Swift + Foundation so
-        // the floor is deliberately low for portability to other consumers.
+        // macOS is the primary target. The floor tracks the consuming apps
+        // rather than the language: each of them sits at or above this, and
+        // WebKit's MathML Core rendering is only dependable from here up.
         // The `mdscribe` executable is macOS-only in practice, but a product
-        // nobody asks for is never built, so one platform list serves both.
-        .macOS(.v14),
-        .iOS(.v17),
-        .visionOS(.v1)
+        // nobody asks for is never built, so one platform list serves all.
+        .macOS(.v15),
+        .iOS(.v18),
+        .visionOS(.v2)
     ],
     products: [
         // Explicitly static: with the automatic product type, Xcode's
@@ -20,6 +21,16 @@ let package = Package(
         // `ParseOptions`/`BlockDirective` directly) fail to link against the
         // then-separate Markdown framework.
         .library(name: "MarkdownScribe", type: .static, targets: ["MarkdownScribe"]),
+        // The math object model and its MathML codec, depending on nothing —
+        // not swift-markdown, not WebKit, not a UI framework. Separately
+        // importable because a consumer that only needs math should not link
+        // a Markdown parser, and because a Foundation-only target is the only
+        // shape that compiles everywhere a client app runs (watchOS included,
+        // where there is no web view to render into).
+        //
+        // `MarkdownScribe` re-exports it, so a consumer of that product never
+        // needs to name this one.
+        .library(name: "MathScribe", type: .static, targets: ["MathScribe"]),
         // The command-line converter. It ships alongside the library rather
         // than in its own package so that a change to the export formats can
         // be exercised end-to-end from one checkout; library consumers never
@@ -32,9 +43,15 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.5.0")
     ],
     targets: [
+        // Foundation only, deliberately: see the product comment above. Nothing
+        // may be added here that does not build on every supported platform.
+        .target(
+            name: "MathScribe"
+        ),
         .target(
             name: "MarkdownScribe",
             dependencies: [
+                "MathScribe",
                 .product(name: "Markdown", package: "swift-markdown")
             ],
             resources: [
@@ -63,6 +80,10 @@ let package = Package(
             resources: [
                 .copy("Fixtures")
             ]
+        ),
+        .testTarget(
+            name: "MathScribeTests",
+            dependencies: ["MathScribe"]
         ),
         .testTarget(
             name: "mdscribeTests",

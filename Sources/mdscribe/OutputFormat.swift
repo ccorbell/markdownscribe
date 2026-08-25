@@ -67,12 +67,19 @@ enum OutputFormat: CaseIterable {
     /// - Parameter onWarning: receives non-fatal complaints — currently images
     ///   that could not be embedded.
     /// Shared across output formats so HTML and PDF can never disagree about
-    /// what the source means. `verseBlocks` and `definitionLists` are on: this
-    /// CLI exists to develop MarkdownScribe's formats against real documents,
-    /// and Bel Writer — the reference implementation — has both on. The package
-    /// itself defaults them off because they are non-CommonMark extensions.
+    /// what the source means. `verseBlocks`, `definitionLists` and `mathBlocks`
+    /// are on: this CLI exists to develop MarkdownScribe's formats against real
+    /// documents, and Bel Writer — the reference implementation — authors all
+    /// three. The package itself defaults them off because they are
+    /// non-CommonMark extensions.
+    ///
+    /// `inlineMath` is deliberately **not** on. It is recognized on a text run,
+    /// and a `$…$` span whose content is markup never survives parsing as one
+    /// run — so with the default MathML dialect it would do nothing here except
+    /// put a `$`-shaped trap in front of every price in a manuscript.
     static let renderOptions = HTMLRenderOptions(verseBlocks: true,
-                                                 definitionLists: true)
+                                                 definitionLists: true,
+                                                 mathBlocks: true)
 
     func export(markdown source: String,
                 title: String,

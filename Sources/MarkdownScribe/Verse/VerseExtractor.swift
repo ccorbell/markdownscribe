@@ -60,13 +60,18 @@ enum VerseExtractor {
 
     // MARK: - Entry point
 
+    /// `source` is expected to have been through `SourceSentinel.sanitized`
+    /// already — `HTMLRenderer.renderBody` does that once for the whole
+    /// pipeline. This pass deliberately does **not** sanitize: display math
+    /// extracts before it, and stripping delimiters here would destroy the
+    /// sentinels `MathExtractor` has just written, leaving their marker text
+    /// stranded in the output.
     static func extract(_ source: String) -> VerseExtraction {
-        let sanitized = SourceSentinel.sanitized(source)
-        guard sanitized.contains(":::") else {
-            return VerseExtraction(source: sanitized, blocks: [], diagnostics: [])
+        guard source.contains(":::") else {
+            return VerseExtraction(source: source, blocks: [], diagnostics: [])
         }
 
-        var lines = splitLines(sanitized)
+        var lines = splitLines(source)
         var blocks: [VerseBlock] = []
         var diagnostics: [String] = []
         var codeFence: (character: Character, count: Int)?

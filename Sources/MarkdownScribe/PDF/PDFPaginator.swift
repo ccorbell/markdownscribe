@@ -98,10 +98,13 @@ enum PDFPaginator {
     /// bottom, while a *lot* of trailing whitespace is still resisted. A
     /// mandatory break short-circuits the scoring entirely.
     ///
-    /// When no break falls inside the budget — a single line, image, or table
-    /// row taller than the page — the page is cut at exactly the budget. That
-    /// content is genuinely unpaginatable at this page size, and a hard cut
-    /// loses less than dropping it.
+    /// When no break falls inside the budget — a single line, image, table row,
+    /// or math expression taller than the page — the page is cut at exactly the
+    /// budget. That content is genuinely unpaginatable at this page size, and a
+    /// hard cut loses less than dropping it. Math reaches this path more readily
+    /// than the rest now that it is atomic: a deeply nested expression offers no
+    /// interior break by design, so one taller than the text block is cut rather
+    /// than lost.
     static func paginate(contentHeight: Double,
                          pageContentHeight: Double,
                          breaks: [Break]) -> [Page] {
@@ -240,10 +243,31 @@ enum PDFPaginator {
         var HEADINGS = { H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, DT: 1 };
 
         // Elements that are never split internally. `pre` and `table` are here
-        // by policy (a bisected code block or table reads badly); the rest are
-        // atomic in the layout sense.
+        // by policy (a bisected code block or table reads badly); `math` too,
+        // since an expression cut through the waist is unreadable and has no
+        // line structure to cut along; the rest are atomic in the layout sense.
         var ATOMIC = { IMG: 1, SVG: 1, CANVAS: 1, VIDEO: 1, IFRAME: 1, HR: 1,
-                       TR: 1, PRE: 1, TABLE: 1, FIGURE: 1 };
+                       TR: 1, PRE: 1, TABLE: 1, FIGURE: 1, MATH: 1 };
+
+        // Atomic elements whose *descendants* must be suppressed as well.
+        //
+        // The walk below is a flat document-order list, so marking an element
+        // atomic skips only that element — its children are still visited and
+        // still offer breaks. For a `table` that is deliberate: the engine
+        // offers the gaps between its rows. For MathML and SVG it is wrong.
+        // Every MathML token element (`mi`, `mo`, `mn`) computes as a block
+        // leaf, so without this each one contributes a break candidate through
+        // the middle of the expression that contains it.
+        var ATOMIC_SUBTREE = { MATH: 1, SVG: 1 };
+
+        // `tagName` is uppercased only for elements in the HTML namespace.
+        // MathML and SVG are foreign elements and report their local name as
+        // authored — `math`, `svg` — so these tables have to be consulted
+        // case-insensitively, or precisely the two entries that need them
+        // never match.
+        function tag(el) {
+            return el.tagName.toUpperCase();
+        }
 
         function isBlock(el) {
             var display = getComputedStyle(el).display;
@@ -287,8 +311,19 @@ enum PDFPaginator {
         }
 
         var all = document.body.querySelectorAll('*');
+        // The element whose subtree is currently being suppressed, if any.
+        // Document order guarantees a node's descendants follow it immediately,
+        // so one reference is enough to skip a whole subtree.
+        var suppressing = null;
+
         for (var i = 0; i < all.length; i++) {
             var el = all[i];
+
+            if (suppressing) {
+                if (suppressing.contains(el)) { continue; }
+                suppressing = null;
+            }
+
             var style = getComputedStyle(el);
             if (style.display === 'none' || style.visibility === 'hidden') { continue; }
 
@@ -303,17 +338,18 @@ enum PDFPaginator {
                 add(box.bottom, 0, true);
             }
 
-            var atomic = ATOMIC[el.tagName] === 1
+            var atomic = ATOMIC[tag(el)] === 1
                 || style.breakInside === 'avoid' || style.pageBreakInside === 'avoid';
             if (atomic) {
                 // Only the trailing edge is legal; nothing inside is offered.
                 add(box.bottom, PENALTY.blockGap);
+                if (ATOMIC_SUBTREE[tag(el)] === 1) { suppressing = el; }
                 continue;
             }
 
             if (!isBlock(el) || !isLeafBlock(el)) { continue; }
 
-            var heading = HEADINGS[el.tagName] === 1;
+            var heading = HEADINGS[tag(el)] === 1;
             var bottoms = lineBottoms(el);
 
             for (var k = 0; k < bottoms.length; k++) {

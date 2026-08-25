@@ -400,6 +400,60 @@ document info shipped in Phase 1 with no PDFKit. Corrected in §4.)
 Known gaps carried forward into Phase 2: no images (§5), no page numbers, no
 default typography, and no widow/orphan or keep-with-next control.
 
+
+---
+
+## 11. MathML in the break measurement (measured, resolved)
+
+Added when MathScribe merged in. Three facts, all probed against WebKit by
+loading MathML and running the measurement script's own predicates over every
+element of a nested fraction.
+
+**`tagName` is not uppercase for foreign elements.** The DOM uppercases
+`tagName` only for elements in the HTML namespace. MathML and SVG report their
+local name as authored — `math`, `svg` — so a table keyed on `IMG`/`PRE`/`SVG`
+can never match either of them. The `SVG: 1` entry in `ATOMIC` had therefore
+been dead since it was written. The lookup is now normalized through `tag(el)`.
+
+Its symptom was not what you would guess. An SVG's children are not block
+leaves, so no break was offered *through* one either way; what was missing was
+the break *after* it. Falling past the atomic branch, an `svg` computes
+`display: inline`, fails `isBlock`, and is skipped entirely — a lone
+illustration contributed no candidate at all.
+
+**Every MathML token element is a block leaf.** Measured computed styles inside
+`<math display="block">`:
+
+| Element | computed `display` | `isBlock` | `isLeafBlock` |
+|---|---|---|---|
+| `math` | `block` | yes | no |
+| `mfrac`, `mrow` | `block` | yes | no |
+| `mi`, `mo`, `mn` | `block` | yes | **yes** |
+
+So without a rule, each token element offers a break at its own bottom edge. A
+4-deep nested fraction produced **71 candidates strictly inside its own bounding
+box** — horizontal cuts through numerators. Whether one was taken depended on
+scoring, so the failure was intermittent rather than constant.
+
+**Marking `math` atomic is not sufficient.** The walk is
+`document.body.querySelectorAll('*')` — a flat, document-order list — so the
+`continue` in the atomic branch skips only that element; its descendants are
+still visited on later iterations. Suppressing the subtree needs an explicit
+`suppressing` reference, which document order makes safe: a node's descendants
+immediately follow it.
+
+That suppression is deliberately narrow (`ATOMIC_SUBTREE = { MATH, SVG }`) and
+not applied to every atomic element. A `table` is atomic, but the gaps between
+its rows are offered as break points on purpose; only foreign-namespace content,
+whose interior elements are layout primitives rather than content blocks, hides
+its inside entirely.
+
+**Consequence for tall expressions.** An expression offers no interior break by
+design, so one taller than the text block falls to `paginate`'s existing hard-cut
+path and is cut at the page budget. This is the same treatment an over-tall image
+or table row gets, and the same reasoning: at that page size the content is
+genuinely unpaginatable, and a cut loses less than dropping it.
+
 ---
 
 **Phase 2 supersedes the gaps above.** See `pdf-engine-notes.md` for what

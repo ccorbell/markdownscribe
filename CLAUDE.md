@@ -4,11 +4,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A SwiftPM package with two products: `MarkdownScribe`, a UI-agnostic static
-library that converts Markdown to HTML and paginated PDF, and `mdscribe`, a CLI
-built on it. The code was extracted from the Bel Writer app, which is the
-reference consumer; the library keeps no UI-framework imports so it also suits a
-server or a script.
+A SwiftPM package with three products: `MarkdownScribe`, a UI-agnostic static
+library that converts Markdown to HTML and paginated PDF; `MathScribe`, the math
+object model and MathML codec it renders mathematics with; and `mdscribe`, a CLI
+built on both. The Markdown code was extracted from the Bel Writer app, which is
+the reference consumer; the math code came from the MathScribe prototype. Neither
+library imports a UI framework, so both also suit a server or a script.
+
+**`MathScribe` depends on nothing** — not swift-markdown, not WebKit, not
+AppKit/UIKit. That is a constraint, not an accident: it is what lets a consumer
+take the notation model alone, on any platform, including one with no web view
+(Lexolotl's watchOS target is the live case). Nothing may be added to that target
+that does not build everywhere. `MarkdownScribe` depends on it and re-exports it,
+so one import still reaches both ASTs.
+
+`HTMLEscaping` lives in `MathScribe` for that reason and no other: the MathML
+serializer needs exactly the same escaping, and a dependency the other way is
+impossible. It is re-exported, so it is still `HTMLEscaping` from either side.
 
 Read `README.md` (library) and `Sources/mdscribe/README.md` (CLI) first — they
 are current and cover the public surface and every flag.
@@ -34,10 +46,11 @@ One conversion, end to end (`HTMLRenderer.render` → `renderBody`,
 ```
 source
   → preprocess: Frontmatter.split, then ${name} substitution (VariableSubstitution)
-  → source pre-passes: VerseExtractor, then DefinitionListExtractor  (each leaves a sentinel)
+  → source pre-passes: MathExtractor, VerseExtractor, DefinitionListExtractor
+                       (each leaves a sentinel)
   → parse(_:options:)  — swift-markdown, once, never re-parsed
   → Emitter (the MarkupVisitor inside HTMLRenderer.swift) → body fragment
-  → SourceSentinel.splicing: verse / definition-list HTML swapped back in
+  → SourceSentinel.splicing: definition-list, then verse, then math HTML swapped back in
   → HTMLDocument.compose → complete HTML
   → WebKitPDFRenderer: measure (JS) → PDFPaginator → per-page slices → PDFAssembler → PDF
 ```
@@ -54,19 +67,62 @@ construct's HTML, re-indented to match.
 
 Invariants to preserve when touching this area:
 
-- **Verse runs before definition lists.** Verse removes its content from the
-  source entirely, so the definition-list scan can never misread a `:` line
-  inside verse, or a `:::` fence as a term.
+- **Extraction order: math, then verse, then definition lists.** A `$$` interior
+  is opaque source that may contain anything, so extracting it first is what
+  stops the two later passes reading `:` lines or `:::` runs inside an
+  expression. Verse then removes its content entirely, so the definition-list
+  scan can never misread a `:` line inside verse, or a `:::` fence as a term.
+- **Splice order is the reverse of what you would guess: math splices *last*.**
+  Extraction order decides what each pass may see; splice order decides where a
+  sentinel can still be found. A `$$` block written inside verse or a definition
+  leaves its sentinel in that construct's content, which only exists in the
+  fragment once that construct has been spliced in.
 - Sentinels are stripped from the source **once**, in `renderBody`, before any
-  pre-pass. A pre-pass must never sanitize a source an earlier pass wrote into.
-- Verse replaces its lines *in place, preserving line count*, so source ranges
-  elsewhere in the document stay valid.
+  pre-pass. **No pre-pass may sanitize its own input** — `VerseExtractor` used
+  to, harmlessly while it ran first, and it silently destroyed math's sentinels
+  the moment something ran before it. A pass that strips delimiters is a pass
+  that cannot be reordered.
+- Each pass replaces its lines *in place, preserving line count*, so source
+  ranges elsewhere in the document stay valid.
 - The same `Emitter` renders the document, verse lines, and definition content,
   so customizing hooks apply inside those constructs exactly as outside.
 
 Adding another source-level construct means following the same shape: a
 directory with `Extractor` / `HTML` / model files, a new tag in `SourceSentinel`,
 and a splice call in `renderBody`.
+
+### Math
+
+Two libraries, two jobs. `MathScribe` owns notation: `MathNode` is the source of
+truth, `MathMLSerializer` and `MathMLParser` are inverses over it, and round-trip
+tests across `MathSamples` hold them to that. Adding a construct touches four
+places in lockstep — a `MathNode` case, a serializer branch, a parser branch, and
+usually a `MathSamples` entry. The parser throws `unsupportedElement` rather than
+degrading, deliberately, to surface coverage gaps.
+
+`MarkdownScribe` owns the document side. `$$` display math is a source pre-pass
+like the others; what sits between the delimiters is a `MathDialect`, so the
+delimiter convention and the notation inside it stay separable (`MathMLDialect`
+validates and normalizes through the object model; `PassthroughMathDialect` does
+not; a consumer can bring LaTeX). A dialect failure is never fatal: the source is
+emitted as literal text carrying `MathHTML.errorClass`, because losing an
+expression to a typo is worse than showing it unset, and in a live preview every
+expression is briefly malformed while it is being typed.
+
+**The construct exists because of a parser fact, not for looks.** `<math>` is not
+on CommonMark's HTML-block tag list, so raw MathML on its own line parses as
+*inline* HTML and lands inside a `<p>` — where it cannot be centred, take block
+margins, or carry the `break-inside: avoid` the paginator reads.
+
+**Known limit: `inlineMath` does not work with a markup dialect.** It is
+recognized on a `Text` run, exactly as `highlightMarks` is, and the parser shreds
+`$<mfrac>…</mfrac>$` into `Text "$"` + several `InlineHTML` nodes + `Text "$"` —
+no single run ever holds the span. So it fires only for a dialect whose source is
+plain text (LaTeX), never for the default MathML one. `InlineMathMarkupLimitTests`
+pins this so it cannot regress into a surprise; `mdscribe` leaves the option off.
+Moving it to a source pre-pass would fix it, at the cost of having to track code
+spans by hand — which the emitter-level version gets for free, since the parser
+has already made a code span its own node.
 
 ### Rendering vs. wrapping vs. styling
 
@@ -137,13 +193,16 @@ path onto a background thread.
   I/O and template failures); **image problems are stderr warnings**, never fatal.
 - Image default differs by format: HTML `preserve`, PDF always embeds (WebKit
   gives string-loaded content no file access).
-- The library defaults `verseBlocks` / `definitionLists` **off** (non-CommonMark);
-  the CLI turns both **on**, matching Bel Writer.
+- The library defaults `verseBlocks` / `definitionLists` / `mathBlocks` **off**
+  (non-CommonMark); the CLI turns all three **on**, matching Bel Writer. It
+  leaves `inlineMath` off — see the known limit above, and note that a lone `$`
+  is a currency symbol far more often than a delimiter.
 - The library product is explicitly `.static`: with the automatic type, Xcode's
   build-for-testing switches it to a dynamic framework and consumers of the
   re-exported `Markdown` module fail to link.
 - `@_exported import Markdown` means one `import MarkdownScribe` gives the full
-  AST. Nothing here re-parses a document the consumer already parsed.
+  AST. Nothing here re-parses a document the consumer already parsed. The same
+  goes for `@_exported import MathScribe` and the notation model.
 
 ## Testing conventions
 
@@ -155,8 +214,12 @@ path onto a background thread.
   the machinery.
 - `SourceLineBreaks` (`wrap` / `unwrap`) is rendering-neutral by contract, and
   excludes frontmatter, verse, `$$` math and definition lists via a line mask
-  that reuses `DefinitionListExtractor.lineMask` and `VerseFence` — so the mask
-  cannot drift from the pre-passes. Keep it that way.
+  that reuses `DefinitionListExtractor.lineMask`, `MathExtractor.lineMask` and
+  `VerseFence` — so the mask cannot drift from the pre-passes. Keep it that way.
+  Note `isHazardousLineStart` is deliberately *broader* than
+  `MathExtractor.isFence`: wrapping asks whether a word could *become* block
+  syntax at line start, extraction asks what a line already is. Do not
+  consolidate those two — it has been tried, and the test suite catches it.
 - The PDF suites include one that measures rendered **ink**, because a uniform
   scaling error is invisible to any test counting pages or characters.
 

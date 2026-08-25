@@ -6,9 +6,12 @@
 //  parsing as ordinary paragraph text, and the splice that swaps it back out
 //  for rendered HTML.
 //
+//  Tags in use: MSMATH (display math), MSVERSE (verse), MSDEFS (definition lists).
+//
 
 /// Placeholders for constructs that are lifted out of Markdown source before
-/// parsing and rendered separately (`:::verse` blocks, definition lists).
+/// parsing and rendered separately (`$$` display math, `:::verse` blocks,
+/// definition lists).
 ///
 /// **Why a sentinel rather than raw HTML in the source:** injecting the
 /// rendered markup directly would make the construct hostage to

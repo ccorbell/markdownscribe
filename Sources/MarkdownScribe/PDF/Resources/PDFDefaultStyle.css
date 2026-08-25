@@ -232,3 +232,43 @@ dd { margin: 0 0 0 1.6em; }
 
 /* Verse should not be broken across pages if it can be helped. */
 .verse { break-inside: avoid-page; }
+
+/* Rendered mathematics.
+
+   The container is what carries the page-level concerns; the <math> element
+   itself carries the notation's own `display` attribute, which is a property of
+   the mathematics and not of the page. `break-inside: avoid` is read by the PDF
+   paginator's measurement script as well as by browser print, so it is doing
+   real work in both output paths — an expression has no line structure to cut
+   along, and one bisected horizontally is unreadable.
+
+   No `font-family` here: WebKit's own MathML font fallback is correct on every
+   platform this package supports. `HTMLStyle.mathFont` is the hook for a
+   bundled OpenType MATH face if that ever stops being true — the PDF path gets
+   its faces the same way, by composing the page with `HTMLStyle` before
+   pagination — and on this path it has to be an `.embedded` one, since a
+   `loadHTMLString` web view is granted no file or network access.
+
+   No `overflow-x` either, unlike the screen sheet: paper does not scroll, and
+   an overflow container in a paginated context can only clip. An expression
+   wider than the text block runs into the margin, which is at least visible. */
+
+.math-display {
+  display: block;
+  margin: 1.4em 0;
+  text-align: center;
+  break-inside: avoid;
+}
+
+/* An expression the math dialect could not read. Its source is emitted as
+   literal text rather than dropped — losing an expression to a typo is worse
+   than showing it unset, and in a live preview every expression is briefly
+   malformed while it is being typed. */
+
+.math-display.math-error {
+  text-align: start;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.88em;
+  white-space: pre-wrap;
+  opacity: 0.7;
+}

@@ -86,12 +86,15 @@ public struct HTMLRenderer {
     /// rendered HTML substituted back into the fragment afterwards (see
     /// `SourceSentinel` for why it has to work that way).
     ///
-    /// **Verse runs first, and the order is load-bearing.** Verse takes its
-    /// content out of the source entirely, so the definition-list scan never
-    /// sees it — a `:` line inside a verse block cannot be read as a
-    /// definition, and a `:::` fence cannot be read as a term. Their sentinels
-    /// can never nest either: verse leaves blank lines around its sentinel,
-    /// and a blank line ends the paragraph a definition list lives in.
+    /// **The order is load-bearing.** Display math runs first: a `$$` interior
+    /// is opaque source that may contain anything, so extracting it up front is
+    /// what stops the two later passes from reading `:` lines or `:::` runs
+    /// inside an expression. Verse runs next, taking its content out of the
+    /// source entirely, so the definition-list scan never sees it — a `:` line
+    /// inside a verse block cannot be read as a definition, and a `:::` fence
+    /// cannot be read as a term. No two sentinels can nest either: each pass
+    /// leaves blank lines around its sentinel, and a blank line ends the
+    /// paragraph a definition list lives in.
     ///
     /// The same `Emitter` renders the document, the verse lines, and the
     /// definition-list content, so customizing hooks — image inlining, the
@@ -102,9 +105,11 @@ public struct HTMLRenderer {
         // written sentinels into — it would delete their delimiters and leave
         // the marker text stranded in the output. Gated so a document with no
         // extensions enabled keeps its Private Use Area characters.
-        var working = options.verseBlocks || options.definitionLists
+        var working = options.mathBlocks || options.verseBlocks || options.definitionLists
             ? SourceSentinel.sanitized(source)
             : source
+        let math = options.mathBlocks ? MathExtractor.extract(working) : nil
+        if let math { working = math.source }
         let verse = options.verseBlocks ? VerseExtractor.extract(working) : nil
         if let verse { working = verse.source }
         let definitions = options.definitionLists
@@ -133,6 +138,25 @@ public struct HTMLRenderer {
                 directive: { emitter.html(for: parse($0, options: directiveOptions)) }
             )
             fragment = VerseHTML.splicing(fragment, blocks: verse.blocks, renderers: renderers)
+        }
+
+        // Math splices **last**, though it extracted first. Extraction order
+        // decides what each pass is allowed to see; splice order decides where
+        // a sentinel can still be found. A `$$` block written inside a verse
+        // block or a definition leaves its sentinel in that construct's
+        // content, which only exists in the fragment once that construct has
+        // been spliced in — so math has to go after both, or the expression
+        // would be dropped.
+        if let math, !math.isEmpty {
+            // Collected but not yet surfaced, exactly as verse's are: there is
+            // no diagnostics channel out of a render, and inventing one is a
+            // larger change than this. A malformed expression is still visible
+            // in the output, carrying `MathHTML.errorClass`.
+            var diagnostics: [String] = []
+            fragment = MathHTML.splicing(fragment,
+                                         blocks: math.blocks,
+                                         dialect: options.mathDialect,
+                                         diagnostics: &diagnostics)
         }
 
         return fragment
@@ -405,10 +429,25 @@ private final class Emitter: MarkupVisitor {
         if let customizing, let transformed = customizing.transformInline(text.string) {
             return transformed
         }
-        if options.highlightMarks, text.string.contains("==") {
-            return Self.highlightedHTML(for: text.string)
+        // Inline math wraps the ordinary text path rather than replacing it:
+        // the runs *between* expressions still get `==marks==` and escaping, so
+        // the two options compose instead of one shadowing the other. Math
+        // takes precedence inside a span, where an expression's own characters
+        // are none of the mark syntax's business.
+        if options.inlineMath, text.string.contains("$") {
+            return MathHTML.inlineHTML(for: text.string,
+                                       dialect: options.mathDialect,
+                                       escaped: { plainTextHTML(for: $0) })
         }
-        return HTMLEscaping.text(text.string)
+        return plainTextHTML(for: text.string)
+    }
+
+    /// A text run with no math in it: `==marks==` if enabled, escaped otherwise.
+    private func plainTextHTML(for string: String) -> String {
+        if options.highlightMarks, string.contains("==") {
+            return Self.highlightedHTML(for: string)
+        }
+        return HTMLEscaping.text(string)
     }
 
     /// `==content==` → `<mark>content</mark>` within one text run. A span is

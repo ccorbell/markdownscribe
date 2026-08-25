@@ -114,6 +114,45 @@ public struct HTMLRenderOptions: Sendable {
     /// point the line structure this recognizes is gone.
     public var definitionLists: Bool
 
+    /// Recognize `$$`-fenced display math: an opening `$$` alone on its line,
+    /// the expression, and a closing `$$`, rendered as a block-level
+    /// `<math display="block">` element.
+    ///
+    /// Worth having as a construct even though raw MathML already survives the
+    /// renderer: `<math>` is not on CommonMark's HTML-block tag list, so an
+    /// expression written directly into the source lands *inside a paragraph*,
+    /// where it cannot be centred, cannot take block margins, and cannot carry
+    /// the `break-inside: avoid` the PDF paginator reads. This makes it a real
+    /// block.
+    ///
+    /// Off by default, on the same reasoning as `verseBlocks` and
+    /// `definitionLists`. Applies only to the source-parsing render methods.
+    public var mathBlocks: Bool
+
+    /// Recognize `$…$` inline math within a line of prose.
+    ///
+    /// Separate from `mathBlocks` rather than folded into one `math` flag,
+    /// because the two carry very different risk. A `$$` fence alone on its
+    /// line is unambiguous; a lone `$` is a currency symbol far more often than
+    /// it is a delimiter, so a consumer should be able to take display math
+    /// without inline. The span rules are deliberately strict — content must
+    /// not begin or end with whitespace, and an unparseable span stays literal
+    /// — which leaves `$5 and $10` alone, but no rule makes prose entirely
+    /// safe. Off by default.
+    ///
+    /// Unlike the block constructs this is *not* a source pre-pass: it happens
+    /// in the emitter on a `Text` run, exactly as `highlightMarks` does, so it
+    /// applies to already-parsed documents too.
+    public var inlineMath: Bool
+
+    /// What the text between math delimiters is written in, and how it becomes
+    /// MathML. Consulted only when `mathBlocks` or `inlineMath` is on.
+    ///
+    /// The default validates and normalizes MathML through `MathScribe`'s
+    /// object model. `PassthroughMathDialect` emits the source unchanged, and a
+    /// consumer's own conformer can bring another notation entirely.
+    public var mathDialect: any MathDialect
+
     public init(headingAnchors: Bool = false,
                 slugStrategy: SlugStrategy = .standard,
                 softBreak: SoftBreak = .space,
@@ -124,7 +163,10 @@ public struct HTMLRenderOptions: Sendable {
                 parsesFrontmatter: Bool = true,
                 prettyPrint: Bool = false,
                 verseBlocks: Bool = false,
-                definitionLists: Bool = false) {
+                definitionLists: Bool = false,
+                mathBlocks: Bool = false,
+                inlineMath: Bool = false,
+                mathDialect: any MathDialect = MathMLDialect()) {
         self.headingAnchors = headingAnchors
         self.slugStrategy = slugStrategy
         self.softBreak = softBreak
@@ -136,6 +178,9 @@ public struct HTMLRenderOptions: Sendable {
         self.prettyPrint = prettyPrint
         self.verseBlocks = verseBlocks
         self.definitionLists = definitionLists
+        self.mathBlocks = mathBlocks
+        self.inlineMath = inlineMath
+        self.mathDialect = mathDialect
     }
 }
 

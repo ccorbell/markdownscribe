@@ -10,6 +10,17 @@
 // utility — nothing in this package re-parses.
 @_exported import Markdown
 
+// Re-export the math library on the same reasoning: `MathNode` is the source of
+// truth for a piece of notation exactly as `Document` is for prose, and a
+// consumer rendering both should need one import, not two. This is also what
+// keeps `HTMLEscaping` — which moved down into `MathScribe`, the only place
+// both libraries can reach it — visible under its own name from here.
+//
+// `MathScribe` stays separately importable for a consumer that wants the
+// notation model without a Markdown parser, or on a platform with no web view
+// to render into.
+@_exported import MathScribe
+
 /// Parses Markdown source into a swift-markdown `Document`.
 ///
 /// A thin convenience over `Document(parsing:options:)` that threads parse

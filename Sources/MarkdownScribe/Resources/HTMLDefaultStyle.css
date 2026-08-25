@@ -232,6 +232,40 @@ img {
   text-indent: 0;
 }
 
+/* Rendered mathematics.
+
+   The container is what carries the page-level concerns; the <math> element
+   itself carries the notation's own `display` attribute, which is a property of
+   the mathematics and not of the page. `break-inside: avoid` is read by the PDF
+   paginator's measurement script as well as by browser print, so it is doing
+   real work in both output paths — an expression has no line structure to cut
+   along, and one bisected horizontally is unreadable.
+
+   No `font-family` here: WebKit's own MathML font fallback is correct on every
+   platform this package supports. `HTMLStyle.mathFont` is the hook for a
+   bundled OpenType MATH face if that ever stops being true. */
+
+.math-display {
+  display: block;
+  margin: 1.4em 0;
+  text-align: center;
+  break-inside: avoid;
+  overflow-x: auto;
+}
+
+/* An expression the math dialect could not read. Its source is emitted as
+   literal text rather than dropped — losing an expression to a typo is worse
+   than showing it unset, and in a live preview every expression is briefly
+   malformed while it is being typed. */
+
+.math-display.math-error {
+  text-align: start;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.88em;
+  white-space: pre-wrap;
+  opacity: 0.7;
+}
+
 /* Print — for someone who prints the exported page from a browser. This is
    not the PDF export path, which has its own stylesheet and its own pagination. */
 
@@ -240,7 +274,7 @@ img {
     text-decoration: none;
   }
 
-  pre, blockquote, table, img, .verse {
+  pre, blockquote, table, img, .verse, .math-display {
     break-inside: avoid;
   }
 

@@ -26,11 +26,15 @@ import Markdown
 /// carry significant line breaks, and are excluded by a source-level line
 /// mask instead: leading frontmatter (`Frontmatter` semantics), `:::verse`
 /// blocks (recognized with the same `VerseFence` scan the verse pre-pass
-/// uses), `$$` display-math blocks, and definition lists (from
-/// `DefinitionListExtractor.lineMask(in:lines:parseOptions:)` — the same run
-/// analysis the pre-pass uses, so the two cannot drift; a definition list's
-/// line breaks *are* the construct, and joining them would render `<dl>` back
-/// to `<p>`). Paragraphs inside a block directive's body are also skipped.
+/// uses), `$$` display-math blocks (from `MathExtractor.lineMask(_:)`), and
+/// definition lists (from
+/// `DefinitionListExtractor.lineMask(in:lines:parseOptions:)`). Each mask is
+/// built by the pre-pass that owns the construct, so none of them can drift
+/// from what actually gets extracted — a definition list's line breaks *are*
+/// the construct, and joining them would render `<dl>` back to `<p>`; an
+/// expression's interior newlines belong to whatever renders it, whether or
+/// not `mathBlocks` is enabled. Paragraphs inside a block directive's body are
+/// also skipped.
 ///
 /// Hard line breaks — a line ending in two or more spaces, or in a backslash
 /// (an *odd*-length trailing backslash run; `\\` is an escaped backslash and
@@ -207,6 +211,7 @@ public enum SourceLineBreaks {
 
         var masked = frontMatterLines(lines)
         masked.formUnion(verseLines(lines))
+        masked.formUnion(MathExtractor.lineMask(lines.map(\.content)))
         masked.formUnion(DefinitionListExtractor.lineMask(in: source,
                                                           lines: lines,
                                                           parseOptions: [.parseBlockDirectives]))
@@ -233,12 +238,6 @@ public enum SourceLineBreaks {
                 ancestor = node.parent
             }
             guard !inDirective else { continue }
-
-            // `$$` display math parses as an ordinary paragraph; its interior
-            // newlines are significant to the math renderer, so leave it be.
-            let firstBody = DefinitionListExtractor.body(of: lines[start].content,
-                                                         quoteDepth: quoteDepth)
-            guard !firstBody.hasPrefix("$$") else { continue }
 
             targets.append(TargetParagraph(lineRange: start...end,
                                            quoteDepth: quoteDepth,
@@ -558,6 +557,11 @@ public enum SourceLineBreaks {
             // verse fence.
             return word == ":" || word.hasPrefix(":::")
         case "$":
+            // Deliberately broader than `MathExtractor.isFence`, which requires
+            // the fence to be alone on its line. This asks a different
+            // question: could this word, moved to the start of a line, *become*
+            // block syntax? A wrap has to be conservative where extraction is
+            // exact, so any `$$`-leading word stays where it is.
             return word.hasPrefix("$$")
         case "@":
             // A block directive opener (`@name`) can begin a block.

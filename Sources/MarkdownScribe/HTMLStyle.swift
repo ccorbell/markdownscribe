@@ -112,6 +112,11 @@ public struct HTMLStyle: Sendable, Equatable {
     /// are plain-text by definition, so they follow the same choice.
     public static let monospaceSelector = "code, pre, kbd, samp, tt"
 
+    /// The element the math choice governs. Just `math`: MathML's own token
+    /// elements inherit from it, and naming them individually would fight the
+    /// engine's per-element defaults rather than set a face.
+    public static let mathSelector = "math"
+
     public var bodyFont: FontSource
     /// Body size in CSS pixels. `nil` leaves the stylesheet's own size.
     public var bodyPixelSize: Double?
@@ -120,6 +125,17 @@ public struct HTMLStyle: Sendable, Equatable {
     /// Code size in CSS pixels. `nil` leaves the stylesheet's own relative size,
     /// which is the better default — `0.88em` tracks whatever the body does.
     public var monospacePixelSize: Double?
+
+    /// The face for rendered mathematics.
+    ///
+    /// `unset` — the default — leaves WebKit's own MathML font fallback in
+    /// place, which is correct on every platform this package supports and is
+    /// why no font ships here. Set it when the system fallback is not enough:
+    /// an OpenType MATH face such as STIX Two Math, supplied as
+    /// `.embedded(family:faces:)`, is the only form that survives a
+    /// `loadHTMLString` web view — which is every PDF export — because such a
+    /// view is granted no file or network access.
+    public var mathFont: FontSource
 
     /// A CSS `margin` shorthand for `body` — one to four values (`0.5in`,
     /// `0.5in auto`, `25px 50px 75px 100px`). Written through verbatim.
@@ -148,6 +164,7 @@ public struct HTMLStyle: Sendable, Equatable {
                 bodyPixelSize: Double? = nil,
                 monospaceFont: FontSource = .unset,
                 monospacePixelSize: Double? = nil,
+                mathFont: FontSource = .unset,
                 bodyMargin: String? = nil,
                 backgroundColor: String? = nil,
                 textColor: String? = nil,
@@ -158,6 +175,7 @@ public struct HTMLStyle: Sendable, Equatable {
         self.bodyPixelSize = bodyPixelSize
         self.monospaceFont = monospaceFont
         self.monospacePixelSize = monospacePixelSize
+        self.mathFont = mathFont
         self.bodyMargin = bodyMargin
         self.backgroundColor = backgroundColor
         self.textColor = textColor
@@ -212,7 +230,7 @@ public struct HTMLStyle: Sendable, Equatable {
         // roles, and a duplicate link is a second network round trip for bytes
         // the browser already has.
         var seen = Set<String>()
-        return [bodyFont, monospaceFont].compactMap { (source: FontSource) -> String? in
+        return [bodyFont, monospaceFont, mathFont].compactMap { (source: FontSource) -> String? in
             guard case .link(let url, _) = source, seen.insert(url).inserted else { return nil }
             return "<link rel=\"stylesheet\" href=\"\(HTMLEscaping.attribute(url))\">"
         }
@@ -226,7 +244,7 @@ public struct HTMLStyle: Sendable, Equatable {
         // family serving both roles, and duplicate blocks would re-encode the
         // same bytes into the document.
         var embedded = Set<String>()
-        for source in [bodyFont, monospaceFont] {
+        for source in [bodyFont, monospaceFont, mathFont] {
             guard case .embedded(let family, let faces) = source,
                   embedded.insert(family).inserted else { continue }
             for face in faces {
@@ -277,6 +295,13 @@ public struct HTMLStyle: Sendable, Equatable {
             // The size lands on the `pre`; a nested `code` must inherit it
             // rather than apply it a second time.
             if monospacePixelSize != nil { css += "pre code { font-size: 1em; }\n" }
+        }
+
+        if let family = mathFont.cssFamily {
+            // No fallback tail: an OpenType MATH face has no substitute worth
+            // naming, and listing a text font behind it would silently produce
+            // mathematics set in something that cannot draw a radical.
+            css += Self.mathSelector + " { font-family: \(family); }\n"
         }
 
         return css

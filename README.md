@@ -4,6 +4,9 @@ A UI-agnostic Swift library for parsing Markdown and converting it to other
 formats — HTML and paginated PDF — plus **`mdscribe`**, a command-line tool
 built on it.
 
+It also renders **mathematics**: an object model for notation, a MathML codec
+over it, and `$$` display-math blocks in Markdown source.
+
 It is built on [swift-markdown](https://github.com/swiftlang/swift-markdown),
 which it re-exports: one `import MarkdownScribe` gives you the full document
 AST alongside the renderers, and nothing in the package re-parses a document
@@ -15,7 +18,14 @@ suits an app, a server, or a script equally.
 | Product | Kind | What it is |
 |---|---|---|
 | `MarkdownScribe` | static library | The parser, renderers and analysis utilities. |
+| `MathScribe` | static library | The math object model and its MathML codec. |
 | `mdscribe` | executable | A CLI converter over the library — see [its README](Sources/mdscribe/README.md). |
+
+`MathScribe` depends on nothing — not swift-markdown, not WebKit, not a UI
+framework — so a consumer that only needs mathematics can take it alone, on any
+platform, including one with no web view to render into. `MarkdownScribe`
+depends on it and re-exports it, so one `import MarkdownScribe` still reaches
+everything.
 
 The CLI ships in the same package as the library it converts with, so a change
 to the output can be exercised against real files without an app in the way.
@@ -23,7 +33,7 @@ Depending on the library product does not build it.
 
 ## Requirements
 
-Swift 6.1 · macOS 14+ / iOS 17+ / visionOS 1+. The PDF engine additionally
+Swift 6.1 · macOS 15+ / iOS 18+ / visionOS 2+. The PDF engine additionally
 needs WebKit. `mdscribe` itself is developed and used on macOS.
 
 ## Installation
@@ -56,8 +66,28 @@ source conventions this package adds, which stay off until asked for:
 var options = HTMLRenderOptions()
 options.verseBlocks = true       // ::: verse fenced blocks
 options.definitionLists = true   // PHP Markdown Extra-style term/: definition
+options.mathBlocks = true        // $$ display math
 let renderer = HTMLRenderer(options: options)
 ```
+
+**Mathematics** has two halves. `MathScribe` owns the notation: `MathNode` is an
+editable object model, and `MathMLSerializer` / `MathMLParser` are inverses over
+it, so MathML round-trips.
+
+```swift
+let node = try MathMLParser.parse("<mfrac><mi>a</mi><mi>b</mi></mfrac>")
+let mathML = MathMLSerializer.mathMLDocument(for: node)
+```
+
+`MarkdownScribe` owns the document side: `options.mathBlocks` recognizes a `$$`
+fence and renders it as a block-level `<math>` element. That construct earns its
+keep — `<math>` is not on CommonMark's HTML-block tag list, so raw MathML on its
+own line parses as *inline* HTML and lands inside a paragraph, where it can be
+neither centred nor kept off a page break.
+
+What goes between the delimiters is a `MathDialect`. The default validates and
+normalizes MathML through the object model; `PassthroughMathDialect` emits the
+source unchanged; a consumer's own conformer can bring another notation.
 
 **Styling and wrappers** are a separate concern from rendering. `HTMLDocument`
 is the outer wrapper — the built-in minimal one, or your own complete HTML file
@@ -98,14 +128,15 @@ let minutes = PlainText.readingTime(of: document)
   from the output and fed to `${name}` substitution. It carries *editorial
   metadata only* (`title`, `author`, `subject`, `keywords`): page setup and
   styling come from the caller, so one source converts the same way everywhere.
-- **Verse blocks** (`:::verse`) and **definition lists**, both opt-in, both
-  implemented as a source pre-pass and sentinel splice because the
-  swift-markdown AST is closed to new node types.
+- **Verse blocks** (`:::verse`), **definition lists**, and **`$$` display
+  math** — all opt-in, all implemented as a source pre-pass and sentinel splice
+  because the swift-markdown AST is closed to new node types.
 - **Images**, three ways: embed as `data:` URIs, preserve every `src` as
   written, or collect into a sidecar folder. Collection *plans* the copy rather
   than performing it, since only the host can acquire a sandbox scope.
 - **PDF** with named page sizes, orientation, margins, running heads and page
-  numbers.
+  numbers. Mathematics is engraved by WebKit as vector text and treated as
+  atomic by the paginator, so no page break falls through an expression.
 - A **customization seam** (`HTMLRenderCustomizing`) of optional per-node hooks,
   including a first-class one for block directives; return `nil` from any of
   them to fall back to the default emitter.

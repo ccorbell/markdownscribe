@@ -239,3 +239,54 @@ struct HTMLStyleDocumentTests {
                 "The style is appended, so it wins over what was already there")
     }
 }
+
+// MARK: - Math
+
+@Suite("HTML style: math font")
+struct HTMLStyleMathFontTests {
+
+    private func css(_ style: HTMLStyle) -> String {
+        style.styleBlocks().joined(separator: "\n")
+    }
+
+    /// `unset` is not "the default face" — it is *say nothing*, leaving
+    /// WebKit's MathML fallback in place, which is correct everywhere this
+    /// package runs. Emitting a text stack here would produce mathematics set
+    /// in a font that cannot draw a radical.
+    @Test func unsetEmitsNoMathRule() {
+        #expect(!css(HTMLStyle()).contains("math {"))
+    }
+
+    @Test func familyEmitsAMathRule() {
+        let style = HTMLStyle(mathFont: .family("\"STIX Two Math\", math"))
+        #expect(css(style).contains("math { font-family: \"STIX Two Math\", math; }"))
+    }
+
+    /// The only form that survives a `loadHTMLString` web view — which is every
+    /// PDF export — because such a view is granted no file or network access.
+    @Test func embeddedMathFaceEmitsAFontFace() {
+        let face = HTMLStyle.EmbeddedFace(weight: 400, isItalic: false,
+                                          dataURI: "data:font/woff2;base64,AAA",
+                                          format: "woff2")
+        let style = HTMLStyle(mathFont: .embedded(family: "STIX Two Math", faces: [face]))
+        let out = css(style)
+        #expect(out.contains("@font-face"))
+        #expect(out.contains("STIX Two Math"))
+        #expect(out.contains("math { font-family:"))
+    }
+
+    @Test func linkedMathFaceContributesAHeadLink() {
+        let style = HTMLStyle(mathFont: .link(url: "https://example.test/math.css",
+                                              family: "Example Math"))
+        #expect(style.headLinks().contains { $0.contains("https://example.test/math.css") })
+    }
+
+    /// The three roles are independent: choosing a math face must not disturb
+    /// the body or code faces, which is the whole point of separate roles.
+    @Test func mathFaceDoesNotDisturbTheOtherRoles() {
+        let style = HTMLStyle(mathFont: .family("Example Math"))
+        let out = css(style)
+        #expect(!out.contains("body { font-family"))
+        #expect(!out.contains(HTMLStyle.monospaceSelector + " {"))
+    }
+}

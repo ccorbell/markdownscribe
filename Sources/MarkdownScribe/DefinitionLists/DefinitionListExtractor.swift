@@ -308,8 +308,13 @@ enum DefinitionListExtractor {
         let bodies = (start...end).map { body(of: lines[$0].content, quoteDepth: quoteDepth) }
 
         // `$$` display math parses as an ordinary paragraph and its interior
-        // lines belong to the math renderer.
-        guard !bodies[0].hasPrefix("$$") else { return nil }
+        // lines belong to whatever renders it. With `mathBlocks` on this is
+        // already gone — `MathExtractor` runs first and has replaced the block
+        // with a sentinel — but the guard stays for the case where it is off,
+        // where an author's `$$` is still not a term. Asked of the pre-pass
+        // that owns the construct, so the two cannot disagree about what a
+        // fence looks like.
+        guard !MathExtractor.isFence(Substring(bodies[0])) else { return nil }
 
         let entries = (start...end).map { line -> Entry in
             let content = lines[line].content

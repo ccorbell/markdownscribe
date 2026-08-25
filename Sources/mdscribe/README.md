@@ -97,9 +97,23 @@ The tool lives in the same package as the library it converts with, so a change
 to MarkdownScribe is picked up on the next build with no version dance. Library
 consumers depend on the `MarkdownScribe` product alone and never build this.
 
-## Known gap
+## Source extensions
+
+Verse blocks (`:::verse`), definition lists, and `$$` display math are all
+**on**, matching Bel Writer. The library defaults them off, since none is
+CommonMark.
+
+`$$` fences hold MathML, validated and normalized through MathScribe's object
+model on the way out; markup the parser does not cover yet is left visible and
+marked rather than dropped.
+
+## Known gaps
 
 Rendering runs without `.parseBlockDirectives`, so `@scenebreak` and the
 editorial directives come through as literal paragraphs rather than as the app
 renders them. Closing this needs a directive customizer here matching Bel
 Writer's `BelWriterDirectives`.
+
+Inline `$…$` math is off, and would do nothing if it were on: it is recognized
+on a text run, and a span whose content is markup never survives parsing as one
+run. See the library's CLAUDE.md.
