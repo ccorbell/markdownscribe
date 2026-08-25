@@ -6,7 +6,8 @@
 //  parsing as ordinary paragraph text, and the splice that swaps it back out
 //  for rendered HTML.
 //
-//  Tags in use: MSMATH (display math), MSVERSE (verse), MSDEFS (definition lists).
+//  Tags in use: MSMATH (display math), MSIMATH (inline math), MSVERSE (verse),
+//  MSDEFS (definition lists).
 //
 
 /// Placeholders for constructs that are lifted out of Markdown source before
@@ -70,6 +71,43 @@ enum SourceSentinel {
                 ? trimmingFinalNewline(rendered[index])
                 : indenting(trimmingFinalNewline(rendered[index]), by: String(indent))
         }
+        return output
+    }
+
+    /// Replaces each of `tag`'s sentinels wherever they appear, rather than by the
+    /// line they occupy.
+    ///
+    /// The counterpart to `splicing` for a construct that sits *inside* a line —
+    /// inline math is the only one today. There is no indentation to match and no
+    /// line to replace: the marker is swapped for its rendered HTML in place.
+    ///
+    /// A delimiter pair that is not this tag's is copied through, and scanning
+    /// resumes just after its opener rather than after its closer: that closer may
+    /// itself be the opener of the sentinel actually being looked for.
+    static func replacingInline(_ fragment: String, tag: String, rendered: [String]) -> String {
+        guard !rendered.isEmpty, fragment.contains(delimiter) else { return fragment }
+
+        let marker = tag + ":"
+        var output = ""
+        var index = fragment.startIndex
+
+        while let open = fragment[index...].firstIndex(of: delimiter) {
+            let afterOpen = fragment.index(after: open)
+            guard let close = fragment[afterOpen...].firstIndex(of: delimiter) else { break }
+
+            let body = fragment[afterOpen..<close]
+            guard body.hasPrefix(marker),
+                  let number = Int(body.dropFirst(marker.count)), number < rendered.count else {
+                output += fragment[index...open]
+                index = afterOpen
+                continue
+            }
+            output += fragment[index..<open]
+            output += rendered[number]
+            index = fragment.index(after: close)
+        }
+
+        output += fragment[index...]
         return output
     }
 

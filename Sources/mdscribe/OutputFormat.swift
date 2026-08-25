@@ -73,13 +73,23 @@ enum OutputFormat: CaseIterable {
     /// three. The package itself defaults them off because they are
     /// non-CommonMark extensions.
     ///
-    /// `inlineMath` is deliberately **not** on. It is recognized on a text run,
-    /// and a `$…$` span whose content is markup never survives parsing as one
-    /// run — so with the default MathML dialect it would do nothing here except
-    /// put a `$`-shaped trap in front of every price in a manuscript.
-    static let renderOptions = HTMLRenderOptions(verseBlocks: true,
-                                                 definitionLists: true,
-                                                 mathBlocks: true)
+    /// `inlineMath` stays **off unless asked for**, and now for one reason only:
+    /// a lone `$` is a currency symbol far more often than a delimiter, and a
+    /// manuscript full of prices should not have to be escaped to convert. It
+    /// used not to work at all here — recognized on a text run, it could never
+    /// see a span holding markup — but that is fixed, so `--inline-math` now
+    /// buys something real.
+    ///
+    /// The dialect is `AutoMathDialect` unless `--math-dialect` says otherwise,
+    /// matching the package default: LaTeX inside `$$` and `$…$`, MathML when
+    /// the expression opens with `<`.
+    static func renderOptions(_ overrides: ExportOverrides = ExportOverrides()) -> HTMLRenderOptions {
+        HTMLRenderOptions(verseBlocks: true,
+                          definitionLists: true,
+                          mathBlocks: true,
+                          inlineMath: overrides.inlineMath ?? false,
+                          mathDialect: (overrides.mathDialect ?? .auto).dialect)
+    }
 
     func export(markdown source: String,
                 title: String,
@@ -120,7 +130,7 @@ enum OutputFormat: CaseIterable {
             let customizing: (any HTMLRenderCustomizing)? = inliner
                 ?? collector.map { CollectingImageCustomizer(collector: $0) }
 
-            let html = HTMLRenderer(options: Self.renderOptions, customizing: customizing)
+            let html = HTMLRenderer(options: Self.renderOptions(overrides), customizing: customizing)
                 .render(markdown: source, in: document)
             inliner?.warnings.forEach(onWarning)
 
@@ -152,7 +162,7 @@ enum OutputFormat: CaseIterable {
             // loaded from a string gets no file access, so a `file://` image
             // reference simply never loads (pdf-webkit-findings.md §5).
             let images = InlineImageCustomizer(baseURL: baseURL)
-            let html = HTMLRenderer(options: Self.renderOptions, customizing: images)
+            let html = HTMLRenderer(options: Self.renderOptions(overrides), customizing: images)
                 .render(markdown: source, in: document)
             images.warnings.forEach(onWarning)
 
@@ -219,6 +229,35 @@ struct ExportOverrides {
     var marginPoints: Double?
     var bodyPointSize: Double?
     var pageNumbers: Bool?
+
+    /// Which notation the `$$` and `$…$` delimiters hold.
+    ///
+    /// A flag rather than an inference from the document, on the same principle
+    /// as page setup: the same source has to convert the same way everywhere.
+    /// `auto` — the default — is itself an inference, but a narrow and
+    /// documented one, and it is what lets a document hold both notations.
+    enum MathDialectChoice: String, CaseIterable, ExpressibleByArgument {
+        /// A leading `<` selects MathML; anything else is LaTeX.
+        case auto
+        case latex
+        case mathml
+        /// Emit the source unchanged, checking nothing. The escape hatch for
+        /// MathML that `MathScribe`'s object model does not carry.
+        case passthrough
+
+        var dialect: any MathDialect {
+            switch self {
+            case .auto: AutoMathDialect()
+            case .latex: LaTeXMathDialect()
+            case .mathml: MathMLDialect()
+            case .passthrough: PassthroughMathDialect()
+            }
+        }
+    }
+
+    // Math
+    var mathDialect: MathDialectChoice?
+    var inlineMath: Bool?
 
     // HTML
     var htmlStyle = HTMLStyle()

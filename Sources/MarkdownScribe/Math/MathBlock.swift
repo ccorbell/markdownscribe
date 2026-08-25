@@ -21,3 +21,18 @@ struct MathBlock {
     /// One-based line number of the opening fence, for diagnostics.
     let line: Int
 }
+
+/// One `$…$` inline span lifted out of the source.
+///
+/// The inline counterpart of `MathBlock`, and thin for the same reason: what sits
+/// between the delimiters is opaque source for a `MathDialect`. Separate from
+/// `MathBlock` because the two splice differently — a block owns its line, a span
+/// sits inside one.
+struct MathSpan {
+    /// The text between the delimiters. Never empty, and never starting or ending
+    /// with whitespace: `InlineMathExtractor` will not recognize a span otherwise.
+    let source: String
+
+    /// One-based line number the span was written on, for diagnostics.
+    let line: Int
+}

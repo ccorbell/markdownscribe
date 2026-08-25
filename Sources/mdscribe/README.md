@@ -45,6 +45,13 @@ typography, titled from the front matter's `title` field or the input filename.
 | `--font-size` | `11pt` or `12` (4–72pt). |
 | `--page-numbers` / `--no-page-numbers` | Draw page numbers. |
 
+### Math
+
+| Flag | Effect |
+|---|---|
+| `--math-dialect` | `auto` (default), `latex`, `mathml`, or `passthrough`. |
+| `--inline-math` | Also recognize `$…$` spans in prose. Off by default. |
+
 ### Images
 
 `--images embed|preserve|collect`, with `--image-folder <name>` for `collect`.
@@ -103,9 +110,18 @@ Verse blocks (`:::verse`), definition lists, and `$$` display math are all
 **on**, matching Bel Writer. The library defaults them off, since none is
 CommonMark.
 
-`$$` fences hold MathML, validated and normalized through MathScribe's object
-model on the way out; markup the parser does not cover yet is left visible and
-marked rather than dropped.
+`$$` fences hold either LaTeX or MathML: `--math-dialect` defaults to `auto`,
+which reads the expression and picks — a leading `<` means MathML, anything else
+means LaTeX. Pass `latex` or `mathml` to pin one, or `passthrough` to emit the
+source unchecked. An expression the dialect rejects is left visible and marked
+(`class="math-error"`) rather than dropped, so a typo costs you a rendering, not
+a paragraph.
+
+Inline `$…$` math is **off** unless you pass `--inline-math`. A lone `$` is a
+currency symbol far more often than a delimiter, and the span rules — content
+must not begin or end with whitespace, and the closing `$` must not be followed
+by a digit — leave `$5 and $10` and `$5-$8` alone but cannot make prose entirely
+safe.
 
 ## Known gaps
 
@@ -114,6 +130,3 @@ editorial directives come through as literal paragraphs rather than as the app
 renders them. Closing this needs a directive customizer here matching Bel
 Writer's `BelWriterDirectives`.
 
-Inline `$…$` math is off, and would do nothing if it were on: it is recognized
-on a text run, and a span whose content is markup never survives parsing as one
-run. See the library's CLAUDE.md.

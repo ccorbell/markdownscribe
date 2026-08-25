@@ -35,7 +35,12 @@ enum MathHTML {
                      dialect: any MathDialect,
                      diagnostics: inout [String]) -> String {
         do {
-            let mathML = try dialect.mathML(for: block.source, display: .block)
+            // The diagnostics-taking form: a dialect that normalizes may drop
+            // detail it cannot carry, and that loss belongs in the same channel
+            // as a failure rather than nowhere.
+            let mathML = try dialect.mathML(for: block.source,
+                                            display: .block,
+                                            diagnostics: &diagnostics)
             return "<div class=\"\(containerClass)\">\(mathML)</div>\n"
         } catch {
             diagnostics.append(
@@ -62,48 +67,43 @@ enum MathHTML {
 
     // MARK: - Inline
 
-    /// `$…$` → a `<math display="inline">` element, within one text run.
+    /// One `$…$` span as its `<math display="inline">` element.
     ///
-    /// Modeled on `Emitter.highlightedHTML` and sharing its liberal-but-quiet
-    /// posture: a span is valid when its content is non-empty and starts and
-    /// ends with non-whitespace, and an opener that never validly closes stays
-    /// literal. That last rule is what keeps prose safe — `$5 and $10` has no
-    /// valid span, because `5 and ` ends in a space, so both dollar signs
-    /// survive as themselves.
+    /// No wrapper element, unlike the block case: `containerClass` exists because a
+    /// display block needs centring, block margins and `break-inside: avoid`, none of
+    /// which apply to a run of prose. The `<math>` element carries its own `display`
+    /// attribute and that is the whole of what an inline span needs.
     ///
-    /// A dialect failure is likewise literal rather than fatal, so a
-    /// half-written expression reads as the text it currently is.
-    ///
-    /// - Parameter escaped: how to render the non-math runs between spans.
-    ///   Passed in rather than assumed so the caller can keep whatever text
-    ///   handling it already applies (`==marks==`) outside the math.
-    static func inlineHTML(for string: String,
+    /// **A dialect failure stays literal here rather than being marked.** The block
+    /// form makes a bad expression visible and flags it, which is right for something
+    /// that owns its own line. In running prose a flagged error mid-sentence is worse
+    /// than the `$x^$` the author actually typed, and the span rules are liberal
+    /// enough that an occasional false positive should read as the text it was.
+    static func inlineHTML(for span: MathSpan,
                            dialect: any MathDialect,
-                           escaped: (String) -> String) -> String {
-        var output = ""
-        var index = string.startIndex
-
-        while let open = string.range(of: "$", range: index..<string.endIndex) {
-            guard let close = string.range(of: "$", range: open.upperBound..<string.endIndex) else {
-                break
-            }
-            let content = string[open.upperBound..<close.lowerBound]
-            guard let first = content.first, let last = content.last,
-                  !first.isWhitespace, !last.isWhitespace,
-                  let mathML = try? dialect.mathML(for: String(content), display: .inline) else {
-                // Not a valid span (or the dialect refused it): the opener is
-                // literal, and scanning resumes just after it — the `$` just
-                // found may itself open a later valid span.
-                output += escaped(String(string[index..<open.upperBound]))
-                index = open.upperBound
-                continue
-            }
-            output += escaped(String(string[index..<open.lowerBound]))
-            output += mathML
-            index = close.upperBound
+                           diagnostics: inout [String]) -> String {
+        do {
+            return try dialect.mathML(for: span.source,
+                                      display: .inline,
+                                      diagnostics: &diagnostics)
+        } catch {
+            diagnostics.append(
+                "Inline math on line \(span.line) could not be rendered: \(error)")
+            return HTMLEscaping.text("$" + span.source + "$")
         }
+    }
 
-        output += escaped(String(string[index...]))
-        return output
+    static func splicingInline(_ fragment: String,
+                               spans: [MathSpan],
+                               dialect: any MathDialect,
+                               diagnostics: inout [String]) -> String {
+        var rendered: [String] = []
+        rendered.reserveCapacity(spans.count)
+        for span in spans {
+            rendered.append(inlineHTML(for: span, dialect: dialect, diagnostics: &diagnostics))
+        }
+        return SourceSentinel.replacingInline(fragment,
+                                              tag: InlineMathExtractor.tag,
+                                              rendered: rendered)
     }
 }

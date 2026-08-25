@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A SwiftPM package with three products: `MarkdownScribe`, a UI-agnostic static
 library that converts Markdown to HTML and paginated PDF; `MathScribe`, the math
-object model and MathML codec it renders mathematics with; and `mdscribe`, a CLI
+object model with its MathML codec and LaTeX parser; and `mdscribe`, a CLI
 built on both. The Markdown code was extracted from the Bel Writer app, which is
 the reference consumer; the math code came from the MathScribe prototype. Neither
 library imports a UI framework, so both also suit a server or a script.
@@ -29,7 +29,7 @@ are current and cover the public surface and every flag.
 
 ```
 swift build                       # library + CLI (binary at .build/debug/mdscribe)
-swift test                        # whole suite: ~370 tests, ~2s, headless
+swift test                        # whole suite: ~557 tests, ~2s, headless
 swift test --filter VerseTests    # one suite (matches suite or test names)
 swift run mdscribe in.md -o out.pdf --page-size a5
 ```
@@ -46,11 +46,12 @@ One conversion, end to end (`HTMLRenderer.render` → `renderBody`,
 ```
 source
   → preprocess: Frontmatter.split, then ${name} substitution (VariableSubstitution)
-  → source pre-passes: MathExtractor, VerseExtractor, DefinitionListExtractor
-                       (each leaves a sentinel)
+  → source pre-passes: MathExtractor, InlineMathExtractor, VerseExtractor,
+                       DefinitionListExtractor (each leaves a sentinel)
   → parse(_:options:)  — swift-markdown, once, never re-parsed
   → Emitter (the MarkupVisitor inside HTMLRenderer.swift) → body fragment
-  → SourceSentinel.splicing: definition-list, then verse, then math HTML swapped back in
+  → SourceSentinel: definition-list, verse, display-math, then inline-math
+                    HTML swapped back in
   → HTMLDocument.compose → complete HTML
   → WebKitPDFRenderer: measure (JS) → PDFPaginator → per-page slices → PDFAssembler → PDF
 ```
@@ -67,16 +68,22 @@ construct's HTML, re-indented to match.
 
 Invariants to preserve when touching this area:
 
-- **Extraction order: math, then verse, then definition lists.** A `$$` interior
-  is opaque source that may contain anything, so extracting it first is what
-  stops the two later passes reading `:` lines or `:::` runs inside an
-  expression. Verse then removes its content entirely, so the definition-list
-  scan can never misread a `:` line inside verse, or a `:::` fence as a term.
+- **Extraction order: display math, inline math, verse, definition lists.** A
+  `$$` interior is opaque source that may contain anything, so extracting it
+  first is what stops the later passes reading `:` lines or `:::` runs inside an
+  expression. Inline math goes second, so a `$$` fence is never read as two `$`
+  delimiters and a display block's interior is already gone. Verse then removes
+  its content entirely, so the definition-list scan can never misread a `:` line
+  inside verse, or a `:::` fence as a term.
 - **Splice order is the reverse of what you would guess: math splices *last*.**
   Extraction order decides what each pass may see; splice order decides where a
-  sentinel can still be found. A `$$` block written inside verse or a definition
-  leaves its sentinel in that construct's content, which only exists in the
-  fragment once that construct has been spliced in.
+  sentinel can still be found. A `$$` block or a `$…$` span written inside verse
+  or a definition leaves its sentinel in that construct's content, which only
+  exists in the fragment once that construct has been spliced in.
+- **Inline math's sentinel sits inside a line, not alone on one**, so it splices
+  through `SourceSentinel.replacingInline` rather than the line-based
+  `splicing`. That is the only structural difference between it and the block
+  constructs.
 - Sentinels are stripped from the source **once**, in `renderBody`, before any
   pre-pass. **No pre-pass may sanitize its own input** — `VerseExtractor` used
   to, harmlessly while it ran first, and it silently destroyed math's sentinels
@@ -94,35 +101,100 @@ and a splice call in `renderBody`.
 ### Math
 
 Two libraries, two jobs. `MathScribe` owns notation: `MathNode` is the source of
-truth, `MathMLSerializer` and `MathMLParser` are inverses over it, and round-trip
-tests across `MathSamples` hold them to that. Adding a construct touches four
-places in lockstep — a `MathNode` case, a serializer branch, a parser branch, and
-usually a `MathSamples` entry. The parser throws `unsupportedElement` rather than
-degrading, deliberately, to surface coverage gaps.
+truth, and every notation is a codec over it. `MathMLSerializer` and
+`MathMLParser` are inverses; `LaTeXParser` reads the other direction into the
+same model. Round-trip tests across `MathSamples` hold the MathML pair to that,
+and `MathSamples` is meant to have one entry per construct — an unsampled
+construct is an unproven one.
 
-`MarkdownScribe` owns the document side. `$$` display math is a source pre-pass
-like the others; what sits between the delimiters is a `MathDialect`, so the
-delimiter convention and the notation inside it stay separable (`MathMLDialect`
-validates and normalizes through the object model; `PassthroughMathDialect` does
-not; a consumer can bring LaTeX). A dialect failure is never fatal: the source is
-emitted as literal text carrying `MathHTML.errorClass`, because losing an
-expression to a typo is worse than showing it unset, and in a live preview every
-expression is briefly malformed while it is being typed.
+Adding a construct touches four places in lockstep: a `MathNode` case, a
+serializer branch, a parser branch, and a `MathSamples` entry. The MathML parser
+throws `unsupportedElement` rather than degrading, deliberately, to surface
+coverage gaps.
 
-**The construct exists because of a parser fact, not for looks.** `<math>` is not
-on CommonMark's HTML-block tag list, so raw MathML on its own line parses as
-*inline* HTML and lands inside a `<p>` — where it cannot be centred, take block
-margins, or carry the `break-inside: avoid` the paginator reads.
+**`MathNode` is a semantic model, not a DOM mirror.** It carries only the
+attributes that change what an expression *means*: `barred:` on a fraction
+(`linethickness="0"`, which is what makes a binomial), `MathLength` on a space,
+and per-column `[MathColumnAlignment]` on a table. Everything else an author
+writes is dropped — but **never silently**. `MathMLParser.parseReportingAttributes`
+returns the losses, `MathMLDialect` surfaces them through the diagnostics-taking
+`MathDialect` method, and `UnmodelledAttributeTests` pins that the canonical
+markup the serializer emits loses nothing. This mattered enough to organise a
+whole phase around: the parser used to bind `attributeDict` and never read it, so
+`<mo stretchy="false">|</mo>` came back as `<mo>|</mo>` and rendered stretched,
+and the node-to-node round-trip tests could not possibly catch it.
 
-**Known limit: `inlineMath` does not work with a markup dialect.** It is
-recognized on a `Text` run, exactly as `highlightMarks` is, and the parser shreds
-`$<mfrac>…</mfrac>$` into `Text "$"` + several `InlineHTML` nodes + `Text "$"` —
-no single run ever holds the span. So it fires only for a dialect whose source is
-plain text (LaTeX), never for the default MathML one. `InlineMathMarkupLimitTests`
-pins this so it cannot regress into a surprise; `mdscribe` leaves the option off.
-Moving it to a source pre-pass would fix it, at the cost of having to track code
-spans by hand — which the emitter-level version gets for free, since the parser
-has already made a code span its own node.
+`PassthroughMathDialect` is the standing escape hatch for anything the model will
+never carry. Reach for it rather than growing `MathNode` toward a DOM.
+
+**The dialect types live in `MathScribe`, not `MarkdownScribe`.** Nothing about
+`MathDisplay` or "source → MathML" is markdown-specific, and a consumer with no
+Markdown parser wants a pluggable notation input just as much. `@_exported
+import MathScribe` means every call site still reaches them unqualified.
+
+**LaTeX scope is bounded on purpose.** `LaTeXSymbols` is the symbol table (Greek,
+relations, operators, arrows, named functions); the structural commands live in
+`LaTeXParser` because they take arguments. Out of scope by decision, not
+oversight: `\mathbb`/`\mathcal` and friends (need `mathvariant`), `\newcommand`,
+colour, `align`/`cases`, `\substack`, tags and numbering. A symbol table is the
+part that expands without limit if nobody draws a line.
+
+Three LaTeX facts worth not rediscovering:
+
+- **Display style is a parse-time input.** `\sum_{i=1}^{n}` is `<munderover>` in
+  a `$$` block and `<msubsup>` inline — two elements, not two stylings of one.
+  `LaTeXParser.parse` therefore takes the `MathDisplay`, and `LaTeXMathDialect`
+  must hand it to the *parser*, not just to the wrapper. Integrals are the
+  exception that proves the rule: they are large operators that do *not* move
+  limits, so `LaTeXSymbol` carries `movesLimits` separately from role.
+- **Digits are lexed one at a time.** LaTeX's argument rule is per-token, so
+  `\frac12` is one half and `x^12` is `x¹` then `2`. `parseSequence` reassembles
+  runs where a run is wanted; `parseArgument` takes exactly one token.
+- **`\left`/`\right` splice their fences as siblings, not around a nested row.**
+  A stretchy `<mo>` sizes against its siblings in the enclosing `<mrow>`, so
+  wrapping the content would leave the parentheses at text height.
+
+`MarkdownScribe` owns the document side. Both `$$` display blocks and `$…$`
+inline spans are source pre-passes; what sits between the delimiters is a
+`MathDialect`, so the delimiter convention and the notation inside it stay
+separable.
+
+**The default dialect is `AutoMathDialect`**: a leading `<` means MathML,
+anything else means LaTeX. Both are legitimately written inside `$$` here — raw
+MathML is a documented path, and `$$` is a LaTeX convention — so dispatching lets
+one document hold both with no flag. The discrimination is narrow and detectable:
+no LaTeX expression begins with `<`.
+
+A dialect failure is never fatal, but the two constructs answer it differently.
+A **display block** stays visible carrying `MathHTML.errorClass`, because losing
+an expression to a typo is worse than showing it unset, and in a live preview
+every expression is briefly malformed while being typed. An **inline span** is
+restored as the literal text the author typed: a flagged error box mid-sentence
+reads worse than the `$x^$` that produced it.
+
+**The block construct exists because of a parser fact, not for looks.** `<math>`
+is not on CommonMark's HTML-block tag list, so raw MathML on its own line parses
+as *inline* HTML and lands inside a `<p>` — where it cannot be centred, take
+block margins, or carry the `break-inside: avoid` the paginator reads.
+
+**Inline math was once an emitter-level transform and no longer is.** It matched
+on a single `Text` run, exactly as `highlightMarks` does, so it only ever saw
+spans the parser happened to leave intact — and the parser shreds
+`$<mfrac>…</mfrac>$` into several nodes and splits `$a*b*c$` on the emphasis. It
+therefore did nothing at all for a markup dialect. `InlineMathExtractor` runs
+before the parser, which fixes every dialect at once. What that cost, and what to
+keep in mind before touching it:
+
+- **Code spans must be tracked by hand** (backtick runs), where the emitter
+  version inherited the exemption from the parser for free.
+- A candidate span **may not cross a code span**. Without that rule the opener in
+  ``a price of $10, plus `$x$` in code`` reaches into the code span for its
+  closer and swallows the prose between. Skipping backticks in the outer scan is
+  not enough — `validClose` needs the rule too.
+- Span rules are **Pandoc's**, and each clause earns its place: content non-empty,
+  not beginning or ending with whitespace, and the closer not followed by a
+  digit. The first two leave `$5 and $10` alone; only the third saves `$5-$8`.
+- Being source-level, it does not apply to `renderFragment(_ document:)`.
 
 ### Rendering vs. wrapping vs. styling
 
@@ -194,9 +266,15 @@ path onto a background thread.
 - Image default differs by format: HTML `preserve`, PDF always embeds (WebKit
   gives string-loaded content no file access).
 - The library defaults `verseBlocks` / `definitionLists` / `mathBlocks` **off**
-  (non-CommonMark); the CLI turns all three **on**, matching Bel Writer. It
-  leaves `inlineMath` off — see the known limit above, and note that a lone `$`
-  is a currency symbol far more often than a delimiter.
+  (non-CommonMark); the CLI turns all three **on**, matching Bel Writer. Both
+  leave `inlineMath` off, and now for one reason only — a lone `$` is a currency
+  symbol far more often than a delimiter, so a manuscript full of prices should
+  not need escaping to convert. `--inline-math` turns it on, and unlike before it
+  now buys something real.
+- `--math-dialect auto|latex|mathml|passthrough` selects the notation, defaulting
+  to `auto`. It is a flag rather than an inference from the document, on the same
+  principle as page setup: the same source converts the same way everywhere.
+  `auto` is itself an inference, but a narrow and documented one.
 - The library product is explicitly `.static`: with the automatic type, Xcode's
   build-for-testing switches it to a dynamic framework and consumers of the
   re-exported `Markdown` module fail to link.
@@ -234,3 +312,9 @@ path onto a background thread.
 - Known gap: the CLI renders without `.parseBlockDirectives`, so `@directive`
   blocks come through as literal paragraphs. Closing it needs a directive
   customizer in `mdscribe` matching Bel Writer's.
+- Known gap: `SourceLineBreaks.wrap` can move a `$…$` span across a line
+  boundary, and `InlineMathExtractor` scans line by line, so a split span stops
+  being recognized. The line mask protects `$$` blocks but cannot reach inside a
+  line. `InlineMathLineBreakTests` records the behavior — a wrap/unwrap round
+  trip is safe, rendering the wrapped intermediate is not. Fixing it means
+  teaching `wrap` to treat a span as unbreakable.

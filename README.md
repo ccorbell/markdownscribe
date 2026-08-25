@@ -4,8 +4,9 @@ A UI-agnostic Swift library for parsing Markdown and converting it to other
 formats — HTML and paginated PDF — plus **`mdscribe`**, a command-line tool
 built on it.
 
-It also renders **mathematics**: an object model for notation, a MathML codec
-over it, and `$$` display-math blocks in Markdown source.
+It also renders **mathematics**: an object model for notation, MathML and LaTeX
+codecs over it, and `$$` display-math blocks and `$…$` inline spans in Markdown
+source.
 
 It is built on [swift-markdown](https://github.com/swiftlang/swift-markdown),
 which it re-exports: one `import MarkdownScribe` gives you the full document
@@ -18,7 +19,7 @@ suits an app, a server, or a script equally.
 | Product | Kind | What it is |
 |---|---|---|
 | `MarkdownScribe` | static library | The parser, renderers and analysis utilities. |
-| `MathScribe` | static library | The math object model and its MathML codec. |
+| `MathScribe` | static library | The math object model, its MathML codec, and a LaTeX parser. |
 | `mdscribe` | executable | A CLI converter over the library — see [its README](Sources/mdscribe/README.md). |
 
 `MathScribe` depends on nothing — not swift-markdown, not WebKit, not a UI
@@ -67,27 +68,51 @@ var options = HTMLRenderOptions()
 options.verseBlocks = true       // ::: verse fenced blocks
 options.definitionLists = true   // PHP Markdown Extra-style term/: definition
 options.mathBlocks = true        // $$ display math
+options.inlineMath = true        // $…$ inline math
 let renderer = HTMLRenderer(options: options)
 ```
 
 **Mathematics** has two halves. `MathScribe` owns the notation: `MathNode` is an
-editable object model, and `MathMLSerializer` / `MathMLParser` are inverses over
-it, so MathML round-trips.
+editable object model, and every notation is a codec over it. `MathMLSerializer`
+and `MathMLParser` are inverses, so MathML round-trips; `LaTeXParser` reads the
+other direction into the same model.
 
 ```swift
-let node = try MathMLParser.parse("<mfrac><mi>a</mi><mi>b</mi></mfrac>")
-let mathML = MathMLSerializer.mathMLDocument(for: node)
+let fromMathML = try MathMLParser.parse("<mfrac><mi>a</mi><mi>b</mi></mfrac>")
+let fromLaTeX  = try LaTeXParser.parse("\\frac{a}{b}")
+fromMathML == fromLaTeX                          // true — one model, two notations
+let mathML = MathMLSerializer.mathMLDocument(for: fromLaTeX)
 ```
 
-`MarkdownScribe` owns the document side: `options.mathBlocks` recognizes a `$$`
-fence and renders it as a block-level `<math>` element. That construct earns its
-keep — `<math>` is not on CommonMark's HTML-block tag list, so raw MathML on its
-own line parses as *inline* HTML and lands inside a paragraph, where it can be
-neither centred nor kept off a page break.
+`MathNode` is a *semantic* model, not a DOM mirror: it carries the attributes
+that change what an expression means — whether a fraction has a rule, how wide a
+space is, how a table's columns align — and reports the rest as dropped rather
+than losing them silently (`MathMLParser.parseReportingAttributes`).
 
-What goes between the delimiters is a `MathDialect`. The default validates and
-normalizes MathML through the object model; `PassthroughMathDialect` emits the
-source unchanged; a consumer's own conformer can bring another notation.
+The LaTeX command set is deliberately bounded: fractions, roots, scripts,
+accents, `\text`, `\left…\right`, the matrix environments, the fixed-width
+spaces, and a symbol table covering Greek, relations, operators, arrows and the
+named functions. Font-variant commands, `\newcommand`, colour and the alignment
+environments are out — `PassthroughMathDialect` is the way to render anything the
+model will not carry.
+
+`MarkdownScribe` owns the document side: `options.mathBlocks` recognizes a `$$`
+fence and renders it as a block-level `<math>` element, and `options.inlineMath`
+recognizes `$…$` spans in prose. The block construct earns its keep — `<math>` is
+not on CommonMark's HTML-block tag list, so raw MathML on its own line parses as
+*inline* HTML and lands inside a paragraph, where it can be neither centred nor
+kept off a page break.
+
+What goes between the delimiters is a `MathDialect`. The default,
+`AutoMathDialect`, reads the source and picks: a leading `<` means MathML,
+anything else means LaTeX, so a document can hold both with no flag.
+`MathMLDialect` and `LaTeXMathDialect` pin one notation, `PassthroughMathDialect`
+emits the source unchanged, and a consumer's own conformer can bring another
+notation entirely.
+
+Display style is a parse-time input, not a later styling choice: `\sum_{i=1}^{n}`
+stacks its limits in a `$$` block and sets them beside the operator inline, which
+is `<munderover>` against `<msubsup>` — two elements, not two stylings of one.
 
 **Styling and wrappers** are a separate concern from rendering. `HTMLDocument`
 is the outer wrapper — the built-in minimal one, or your own complete HTML file
@@ -128,9 +153,11 @@ let minutes = PlainText.readingTime(of: document)
   from the output and fed to `${name}` substitution. It carries *editorial
   metadata only* (`title`, `author`, `subject`, `keywords`): page setup and
   styling come from the caller, so one source converts the same way everywhere.
-- **Verse blocks** (`:::verse`), **definition lists**, and **`$$` display
-  math** — all opt-in, all implemented as a source pre-pass and sentinel splice
-  because the swift-markdown AST is closed to new node types.
+- **Verse blocks** (`:::verse`), **definition lists**, and **math** — `$$`
+  display blocks and `$…$` inline spans — all opt-in, all implemented as a
+  source pre-pass and sentinel splice because the swift-markdown AST is closed
+  to new node types. Inline math is a pre-pass for a second reason: the parser
+  fragments a span holding markup or emphasis before any emitter could see it.
 - **Images**, three ways: embed as `data:` URIs, preserve every `src` as
   written, or collect into a sidecar folder. Collection *plans* the copy rather
   than performing it, since only the host can acquire a sandbox scope.

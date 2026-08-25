@@ -38,16 +38,19 @@ struct MathMLParserTests {
 
     // MARK: Errors
 
+    /// `menclose` is presentational MathML the semantic model does not carry, and
+    /// is not expected to — `PassthroughMathDialect` is the path for it. Throwing
+    /// rather than degrading is what keeps coverage gaps visible.
     @Test func throwsOnUnsupportedElement() {
-        #expect(throws: MathMLParseError.unsupportedElement("mtext")) {
-            try MathMLParser.parse("<mtext>hi</mtext>")
+        #expect(throws: MathMLParseError.unsupportedElement("menclose")) {
+            try MathMLParser.parse("<menclose notation=\"box\"><mi>x</mi></menclose>")
         }
     }
 
     @Test func reportsInnermostUnsupportedElementFirst() {
         // Parsing is bottom-up, so the deepest unsupported element surfaces first.
-        #expect(throws: MathMLParseError.unsupportedElement("mtr")) {
-            try MathMLParser.parse("<mtable><mtr></mtr></mtable>")
+        #expect(throws: MathMLParseError.unsupportedElement("mstyle")) {
+            try MathMLParser.parse("<menclose><mstyle><mi>x</mi></mstyle></menclose>")
         }
     }
 

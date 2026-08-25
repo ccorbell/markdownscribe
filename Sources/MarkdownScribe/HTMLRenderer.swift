@@ -105,11 +105,17 @@ public struct HTMLRenderer {
         // written sentinels into — it would delete their delimiters and leave
         // the marker text stranded in the output. Gated so a document with no
         // extensions enabled keeps its Private Use Area characters.
-        var working = options.mathBlocks || options.verseBlocks || options.definitionLists
+        var working = options.mathBlocks || options.inlineMath
+            || options.verseBlocks || options.definitionLists
             ? SourceSentinel.sanitized(source)
             : source
         let math = options.mathBlocks ? MathExtractor.extract(working) : nil
         if let math { working = math.source }
+        // Inline math runs immediately after the block form: a `$$` fence must never
+        // be read as two inline delimiters, and a display block's interior is opaque
+        // source that may hold a lone `$`.
+        let inlineMath = options.inlineMath ? InlineMathExtractor.extract(working) : nil
+        if let inlineMath { working = inlineMath.source }
         let verse = options.verseBlocks ? VerseExtractor.extract(working) : nil
         if let verse { working = verse.source }
         let definitions = options.definitionLists
@@ -157,6 +163,18 @@ public struct HTMLRenderer {
                                          blocks: math.blocks,
                                          dialect: options.mathDialect,
                                          diagnostics: &diagnostics)
+        }
+
+        // Inline math splices last, and after verse and definition lists for the same
+        // reason display math does: a span written inside either construct leaves its
+        // sentinel in that construct's content, which only exists in the fragment once
+        // that construct has been spliced in.
+        if let inlineMath, !inlineMath.isEmpty {
+            var diagnostics: [String] = []
+            fragment = MathHTML.splicingInline(fragment,
+                                               spans: inlineMath.spans,
+                                               dialect: options.mathDialect,
+                                               diagnostics: &diagnostics)
         }
 
         return fragment
@@ -429,16 +447,11 @@ private final class Emitter: MarkupVisitor {
         if let customizing, let transformed = customizing.transformInline(text.string) {
             return transformed
         }
-        // Inline math wraps the ordinary text path rather than replacing it:
-        // the runs *between* expressions still get `==marks==` and escaping, so
-        // the two options compose instead of one shadowing the other. Math
-        // takes precedence inside a span, where an expression's own characters
-        // are none of the mark syntax's business.
-        if options.inlineMath, text.string.contains("$") {
-            return MathHTML.inlineHTML(for: text.string,
-                                       dialect: options.mathDialect,
-                                       escaped: { plainTextHTML(for: $0) })
-        }
+        // Inline math is *not* handled here. It used to be, on the same shape as
+        // `==marks==`, and it could only ever see spans the parser happened to leave
+        // in one `Text` run — which excluded every span holding markup. It is a
+        // source pre-pass now (`InlineMathExtractor`), so by this point a span is
+        // already a sentinel and this run is ordinary prose around it.
         return plainTextHTML(for: text.string)
     }
 

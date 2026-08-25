@@ -89,6 +89,21 @@ struct MDScribeCommand: ParsableCommand {
             completion: .file(extensions: ["css"]))
     var customCSS: String?
 
+    // MARK: Math
+
+    @Option(help: """
+            What the $$ and $ math delimiters contain: auto (a leading < means \
+            MathML, otherwise LaTeX — the default), latex, mathml, or \
+            passthrough (emit the source unchecked).
+            """)
+    var mathDialect: ExportOverrides.MathDialectChoice?
+
+    @Flag(help: """
+          Also recognize $...$ inline math. Off by default: a lone $ is a \
+          currency symbol far more often than a delimiter.
+          """)
+    var inlineMath = false
+
     // MARK: Images
 
     @Option(help: """
@@ -173,6 +188,9 @@ struct MDScribeCommand: ParsableCommand {
         var overrides = ExportOverrides()
 
         overrides.htmlStyle = try makeHTMLStyle()
+        overrides.mathDialect = mathDialect
+        // Only ever set when asked for, so an unflagged run keeps the default.
+        overrides.inlineMath = inlineMath ? true : nil
         overrides.images = images
         overrides.imageFolder(named: imageFolder, beside: outputURL)
 

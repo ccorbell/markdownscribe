@@ -110,9 +110,9 @@ struct DisplayMathTests {
     /// Content must never be lost to a parse failure — least of all in a live
     /// preview, where every expression is briefly malformed while being typed.
     @Test func unparseableExpressionStaysVisibleAndIsMarked() {
-        let html = render("$$\n<mtable><mtr></mtr></mtable>\n$$")
+        let html = render("$$\n<menclose><mi>x</mi></menclose>\n$$")
         #expect(html.contains(MathHTML.errorClass))
-        #expect(html.contains("&lt;mtable&gt;"), "the source survives, escaped")
+        #expect(html.contains("&lt;menclose&gt;"), "the source survives, escaped")
     }
 
     @Test func interiorNewlinesSurviveExtraction() {
@@ -139,39 +139,32 @@ private var plainTextInlineOptions: HTMLRenderOptions {
     return options
 }
 
-@Suite("Inline math")
+/// Inline math through a **consumer-supplied** dialect.
+///
+/// The span rules and the prose-safety cases live in `InlineMathExtractorTests`,
+/// which tests the pre-pass directly; what is worth pinning here is that the seam
+/// reaches inline spans at all, and that the surrounding text handling composes
+/// with it rather than being shadowed by it.
+@Suite("Inline math: the dialect seam")
 struct InlineMathTests {
 
     private func inline(_ source: String) -> String {
         render(source, options: plainTextInlineOptions)
     }
 
-    @Test func spanBecomesAnInlineMathElement() {
-        #expect(inline("before $x$ after").contains("<math"))
-        #expect(inline("before $x$ after").contains("display=\"inline\""))
+    @Test func aCustomDialectRendersTheSpan() {
+        let html = inline("before $x$ after")
+        #expect(html.contains("display=\"inline\""))
+        #expect(html.contains("<mi>x</mi>"), "the test dialect's own output")
     }
 
-    @Test func offByDefault() {
-        var options = plainTextInlineOptions
-        options.inlineMath = false
-        #expect(!render("a $x$ b", options: options).contains("<math"))
+    @Test func theDialectSeesTheSourceBetweenTheDelimiters() {
+        #expect(inline("a $y + z$ b").contains("<mi>y + z</mi>"))
     }
 
-    /// The false-positive case that decides whether inline math is safe to turn
-    /// on at all. `5 and ` ends in a space, so the span is invalid and both
-    /// dollar signs survive as themselves.
-    @Test func currencyInProseIsNotEatenAsMath() {
-        #expect(inline("It costs $5 and $10 today.") == "<p>It costs $5 and $10 today.</p>\n")
-        #expect(inline("Between $5 and $10.") == "<p>Between $5 and $10.</p>\n")
-    }
-
-    @Test func unmatchedDelimiterStaysLiteral() {
-        #expect(inline("a $b c") == "<p>a $b c</p>\n")
-    }
-
-    /// Code spans need no special handling: the parser has already made them
-    /// their own node, and only `Text` runs are scanned. A source-level pass
-    /// would have to earn this back by tracking backtick runs itself.
+    /// Code spans are exempt, but no longer for free: the pre-pass runs before the
+    /// parser, so it tracks backtick runs itself rather than inheriting a code span
+    /// already made into its own node.
     @Test func codeSpansAreNeverTouched() {
         let html = inline("`$x$`")
         #expect(html.contains("<code>$x$</code>"))
@@ -188,44 +181,58 @@ struct InlineMathTests {
         #expect(html.contains("<mark>also</mark>"))
         #expect(html.contains("<math"))
     }
-
-    @Test func emphasisAroundMathStillRenders() {
-        let html = inline("*see $x$*")
-        #expect(html.contains("<em>"))
-        #expect(html.contains("<math"))
-    }
 }
 
-/// Pins the known limit of the emitter-level approach, so it cannot regress
-/// into a silent surprise.
+/// Inline math whose content is *markup*, which the emitter-level implementation
+/// could never handle.
 ///
-/// Inline math is recognized on a `Text` run. A span whose content is *markup*
-/// never survives as one run: the parser splits `$<mfrac>…</mfrac>$` into
-/// `Text "$"`, a series of `InlineHTML` nodes, and `Text "$"`, so no single run
-/// ever holds the whole span. With `MathMLDialect` — the default — inline
-/// content is always markup, so inline math never fires for it.
+/// It recognized a span on a single `Text` run, so it only ever saw spans the parser
+/// happened to leave intact. `$<mfrac>…</mfrac>$` is split into a `Text "$"`, a series
+/// of `InlineHTML` nodes and another `Text "$"` — no run holds the whole span — so
+/// with the MathML dialect, which is *all* markup, inline math never fired at all.
 ///
-/// Display math is unaffected: it is a source pre-pass, and runs before the
-/// parser gets a chance to shred anything.
-@Suite("Inline math: markup-content limit")
-struct InlineMathMarkupLimitTests {
+/// `InlineMathExtractor` runs before the parser, so the span is lifted out whole and
+/// the shredding never happens. These pin that, and the fragmentation that made it
+/// necessary.
+@Suite("Inline math: markup content")
+struct InlineMathMarkupTests {
 
-    @Test func mathMLSpanIsNotRecognized() {
+    @Test func mathMLSpanIsRecognized() {
         let html = render("before $\(fractionSource)$ after", options: mathOptions)
-        #expect(!html.contains("display=\"inline\""))
-        #expect(html.contains("$"), "the delimiters come through as literal text")
+        #expect(html.contains("display=\"inline\""))
+        #expect(html.contains("<mfrac><mi>a</mi><mi>b</mi></mfrac>"))
+        #expect(!html.contains("$"), "the delimiters are consumed, not left as text")
     }
 
-    @Test func theParserIsWhatSplitsTheSpan() {
+    /// The fragmentation is still real — it is simply no longer reachable, because
+    /// nothing math-related looks at the AST any more. This is the fact that made a
+    /// pre-pass the only workable shape.
+    @Test func theParserStillSplitsSuchASpan() {
         let document = parse("a $\(fractionSource)$ b")
         let texts = document.children.flatMap { $0.children }.compactMap { $0 as? Text }
         #expect(texts.count > 2,
                 "the span is spread across several runs, none holding both delimiters")
-        #expect(!texts.contains { $0.string.contains("$") && $0.string.filter { $0 == "$" }.count > 1 })
     }
 
-    /// Display math has no such limit — the reason the two are separate options
-    /// with separate mechanisms.
+    /// Markdown's own inline syntax fragments LaTeX too, which is why a LaTeX dialect
+    /// alone would not have fixed inline math.
+    @Test func markdownEmphasisCharactersInsideASpanAreSafeNow() {
+        var options = mathOptions
+        options.mathDialect = LaTeXMathDialect()
+        let html = render("$a*b*c$", options: options)
+        #expect(html.contains("<math"))
+        #expect(!html.contains("<em>"), "the emphasis is inside the expression, not prose")
+    }
+
+    @Test func intrawordUnderscoresSurvive() {
+        var options = mathOptions
+        options.mathDialect = LaTeXMathDialect()
+        let html = render("$x_{i}$", options: options)
+        #expect(html.contains("<msub>"))
+    }
+
+    /// Display math has never had the limit — it was already a pre-pass. The two now
+    /// work the same way, which is what makes them dialect-agnostic together.
     @Test func displayMathHandlesMarkupContentFine() {
         let html = render("$$\n\(fractionSource)\n$$", options: mathOptions)
         #expect(html.contains("display=\"block\""))
@@ -259,14 +266,15 @@ struct MathDialectTests {
 
     @Test func mathMLDialectRejectsUnsupportedElements() {
         #expect(throws: (any Error).self) {
-            try MathMLDialect().mathML(for: "<mtext>hi</mtext>", display: .block)
+            try MathMLDialect().mathML(for: "<menclose><mi>x</mi></menclose>", display: .block)
         }
     }
 
     /// The escape hatch for markup `MathScribe`'s parser does not cover yet.
     @Test func passthroughAcceptsWhatTheParserRejects() throws {
-        let out = try PassthroughMathDialect().mathML(for: "<mtext>hi</mtext>", display: .block)
-        #expect(out.contains("<mtext>hi</mtext>"))
+        let out = try PassthroughMathDialect().mathML(for: "<menclose><mi>x</mi></menclose>",
+                                                      display: .block)
+        #expect(out.contains("<menclose><mi>x</mi></menclose>"))
         #expect(out.hasPrefix("<math"))
     }
 
