@@ -167,6 +167,87 @@ enum MeasurementHarness {
         }
     }
 
+    // MARK: - Links
+
+    /// Loads `html` at `width` points and runs `PDFLinks.measurementScript`,
+    /// returning its report read at a scale of 1 — CSS pixels, as laid out.
+    static func measureLinks(html: String,
+                             width: Double = 468,
+                             timeout: Double = 15) throws -> PDFLinks.Measured {
+        let box = LinkResultBox()
+        DispatchQueue.main.async {
+            let probe = LinkProbe(width: width, box: box)
+            box.probe = probe
+            probe.start(html: html)
+        }
+
+        let deadline = Date().addingTimeInterval(timeout)
+        while box.result == nil && Date() < deadline {
+            if Thread.isMainThread {
+                RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.02))
+            } else {
+                Thread.sleep(forTimeInterval: 0.02)
+            }
+        }
+
+        guard let result = box.result else { throw HarnessError.timedOut }
+        return try result.get()
+    }
+
+    private final class LinkResultBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _result: Result<PDFLinks.Measured, Error>?
+        var probe: AnyObject?
+
+        var result: Result<PDFLinks.Measured, Error>? {
+            get { lock.withLock { _result } }
+            set { lock.withLock { _result = newValue } }
+        }
+    }
+
+    private final class LinkProbe: NSObject, WKNavigationDelegate {
+        private let webView: WKWebView
+        private let box: LinkResultBox
+
+        init(width: Double, box: LinkResultBox) {
+            self.webView = WKWebView(frame: CGRect(x: 0, y: 0, width: width, height: 600))
+            self.box = box
+            super.init()
+            webView.pageZoom = WebKitPDFRenderer.cssPointScale
+            webView.navigationDelegate = self
+        }
+
+        func start(html: String) {
+            webView.loadHTMLString(html, baseURL: nil)
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [self] in
+                webView.evaluateJavaScript(PDFLinks.measurementScript) { value, error in
+                    if let error {
+                        self.box.result = .failure(error)
+                        return
+                    }
+                    guard value is [String: Any] else {
+                        self.box.result = .failure(
+                            HarnessError.badResult("link measurement was not readable"))
+                        return
+                    }
+                    self.box.result = .success(PDFLinks.measured(from: value))
+                }
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            box.result = .failure(error)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) {
+            box.result = .failure(error)
+        }
+    }
+
     // MARK: - Content helpers
 
     /// A page whose only interesting content is `body`, laid out with no

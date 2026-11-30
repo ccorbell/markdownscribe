@@ -181,6 +181,12 @@ penalty rather than taken greedily, and pages drawn with `CGPDFContext`. There
 is no PDFKit in the generation path, so the engine runs with no windowing
 session and emits exactly the geometry it computed.
 
+Links stay live. External links become URI annotations, and a link to a
+`#fragment` jumps to the element with that `id` — so a table of contents built
+from heading anchors (`HTMLRenderOptions.headingAnchors`) works in the PDF as it
+does in a browser. Links to local files are not written, since they would point
+at the author's disk.
+
 ## Building and testing
 
 ```
