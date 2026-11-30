@@ -390,8 +390,8 @@ private final class PDFSession: NSObject, WKNavigationDelegate {
         finish(.failure(PDFRenderError.loadFailed(error.localizedDescription)))
     }
 
-    /// Measures the laid-out document, decides the page breaks, then renders
-    /// one slice per page.
+    /// Measures the laid-out document, decides the page breaks, measures the
+    /// links against those pages, then renders one slice per page.
     ///
     /// `WKPDFConfiguration.rect` is the *only* geometry control WebKit offers
     /// (the class has exactly two properties), and leaving it at its default
@@ -425,19 +425,38 @@ private final class PDFSession: NSObject, WKNavigationDelegate {
                 finish(.failure(PDFRenderError.pdfCreationFailed("The document is empty.")))
                 return
             }
-            renderSlice(at: 0, of: pages, into: [])
+            measureLinks(scale: scale, pages: pages)
+        }
+    }
+
+    /// Measures the document's links against the pages just chosen, then
+    /// starts rendering.
+    ///
+    /// A failure here does not fail the export: links are an enhancement to a
+    /// document that is otherwise complete, so a script error yields a PDF
+    /// without them rather than no PDF at all. `PDFLinks.measured` is tolerant
+    /// of a missing result for the same reason.
+    private func measureLinks(scale: Double, pages: [PDFPaginator.Page]) {
+        webView.evaluateJavaScript(PDFLinks.measurementScript) { [weak self] value, _ in
+            guard let self else { return }
+            let links = PDFLinks.layout(PDFLinks.measured(from: value, scale: scale),
+                                        pages: pages,
+                                        contentWidth: pageSetup.contentWidthPt)
+            renderSlice(at: 0, of: pages, links: links, into: [])
         }
     }
 
     /// Renders page `index`, then recurses. Sequential rather than concurrent:
     /// these all share one web view, and `rect` is read at call time.
-    private func renderSlice(at index: Int, of pages: [PDFPaginator.Page], into slices: [Data]) {
+    private func renderSlice(at index: Int, of pages: [PDFPaginator.Page],
+                             links: [PDFLinks.PageLinks], into slices: [Data]) {
         guard index < pages.count else {
             do {
                 finish(.success(try PDFAssembler.assemble(slices: slices,
                                                           pageSetup: pageSetup,
                                                           documentInfo: documentInfo,
-                                                          furniture: furniture)))
+                                                          furniture: furniture,
+                                                          links: links)))
             } catch {
                 finish(.failure(error))
             }
@@ -455,7 +474,7 @@ private final class PDFSession: NSObject, WKNavigationDelegate {
             guard let self else { return }
             switch result {
             case .success(let data) where !data.isEmpty:
-                renderSlice(at: index + 1, of: pages, into: slices + [data])
+                renderSlice(at: index + 1, of: pages, links: links, into: slices + [data])
             case .success:
                 finish(.failure(PDFRenderError.pdfCreationFailed(
                     "WebKit returned no data for page \(index + 1).")))

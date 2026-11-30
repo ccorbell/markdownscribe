@@ -167,8 +167,9 @@ hr.scene-break::after {
     font-size: 0.9em;
 }
 
-/* Links print as plain text — a colored underline is meaningless on paper,
-   and the URL is not shown (a later phase may add real PDF link annotations). */
+/* Links are set as plain text — a colored underline is meaningless on paper,
+   and the URL is not shown. They stay clickable on screen: the renderer writes
+   a PDF link annotation over each one (see PDFLinks.swift). */
 a { color: inherit; text-decoration: none; }
 
 /* Footnotes, as emitted by the renderer's footnote support. */

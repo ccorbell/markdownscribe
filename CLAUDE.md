@@ -242,6 +242,14 @@ so that the interesting part is testable without WebKit:
   measurement script — keep the two in step.**
 - `PDFAssembler` draws the slices with `CGPDFContext`, deliberately not PDFKit,
   and sets the info dictionary (WebKit drops `<meta>` and even `<title>`).
+- `PDFLinks` re-creates hyperlinks, because `drawPDFPage` copies a slice's
+  content and none of its annotations (and WebKit's own internal-link
+  destinations dangle anyway). A second script, run after pagination, reports
+  link line boxes and `#fragment` targets; `PDFLinks.layout` maps them onto the
+  chosen pages, and the assembler writes URI links and destinations (resolved to
+  explicit page refs) with `CGPDFContext`. `file:`/`about:`/`javascript:`-style 
+  links are dropped, and a fragment with no matching `id` gets no link. Link 
+  measurement never fails an export — a script error yields a PDF without links.
 - `cssPointScale = 72/96` is load-bearing: without it every export is 4/3 too
   large. The measurement script reports CSS pixels; page geometry stays in points.
 

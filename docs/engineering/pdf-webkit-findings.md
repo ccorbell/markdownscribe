@@ -456,5 +456,48 @@ genuinely unpaginatable, and a cut loses less than dropping it.
 
 ---
 
+## 12. Link annotations (measured, resolved)
+
+Probed on macOS 26.6 by loading a page with a table of contents (`href="#slug"`
+links to heading `id`s) and one external link, calling `createPDF` over a
+single rect, and reading the result back.
+
+**WebKit does annotate its slices.** Each `createPDF` page carries a `/Annots`
+array with one `/Link` per rendered line of every `<a href>`, borderless, rects
+in slice coordinates:
+
+- **External links are complete:** `/A << /S /URI /URI (https://…) >>`.
+- **Same-document links are broken:** `/Dest n 0 R`, where object `n` is never
+  written. This held even with a 1400pt rect containing both the TOC and every
+  target heading, so it is not a cross-slice problem — WebKit simply does not
+  emit the destinations. No `/Names` or `/Dests` tree is written either.
+
+**None of it reaches the output anyway.** `PDFAssembler` places each slice with
+`CGContext.drawPDFPage`, which draws the page's content stream and nothing
+else; annotations belong to the page dictionary, not the content. The exported
+PDF of the probe document had zero annotations. (A viewer that turns URL-shaped
+text into links — Preview does — can make a bare URL look live regardless. That
+comes from the viewer and cannot be controlled from the file.)
+
+**Resolution: measure links like breaks, write them with `CGPDFContext`.**
+`PDFLinks.measurementScript` runs after pagination and reports each link's line
+boxes (`getClientRects()` on the anchor element) and each fragment target's
+top-left. `PDFLinks.layout` maps them into the chosen pages' slice coordinates,
+and the assembler writes them with `setURL(_:for:)`, `addDestination(_:at:)`
+and `setDestination(_:for:)`. Two facts about those calls, probed:
+
+- **A destination may be named before it is added.** A link on page 1 into page
+  2 is written before page 2 exists; Quartz resolves names when the document
+  closes.
+- **Names do not survive as names.** Quartz writes each internal link as an
+  explicit `/Dest [page /XYZ left top 0]` and emits no name tree, so a
+  `file.pdf#nameddest=slug` URL will not find a heading. Zoom 0 keeps the
+  reader's zoom.
+
+Rects and points are read in the page's default user space, so the calls are
+made with the graphics state restored rather than inside the slice's translate.
+
+---
+
 **Phase 2 supersedes the gaps above.** See `pdf-engine-notes.md` for what
 changed and what is still open.

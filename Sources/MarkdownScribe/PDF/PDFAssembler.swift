@@ -32,10 +32,14 @@ enum PDFAssembler {
     ///   supplies `{title}`/`{author}` to any running heads.
     /// - Parameter furniture: page numbers and running heads, drawn into the
     ///   margins after each slice is placed.
+    /// - Parameter links: each page's link annotations and destinations, in
+    ///   slice coordinates (`PDFLinks.layout`). Pages beyond the end of the
+    ///   array get none.
     static func assemble(slices: [Data],
                          pageSetup: PDFPageSetup,
                          documentInfo: PDFDocumentInfo = PDFDocumentInfo(),
-                         furniture: PDFPageFurniture = .none) throws -> Data {
+                         furniture: PDFPageFurniture = .none,
+                         links: [PDFLinks.PageLinks] = []) throws -> Data {
         guard !slices.isEmpty else {
             throw PDFRenderError.pdfCreationFailed("No pages to assemble.")
         }
@@ -90,6 +94,10 @@ enum PDFAssembler {
             context.drawPDFPage(page)
             context.restoreGState()
 
+            if index < links.count {
+                addLinks(links[index], pageSetup: pageSetup, into: context)
+            }
+
             drawFurniture(furniture, pageIndex: index, pageCount: slices.count,
                           documentInfo: documentInfo, pageSetup: pageSetup, into: context)
 
@@ -98,6 +106,45 @@ enum PDFAssembler {
 
         context.closePDF()
         return output as Data
+    }
+
+    // MARK: - Links
+
+    /// Writes one page's link annotations and destinations.
+    ///
+    /// Called with the graphics state restored, so the rects and points are in
+    /// the page's default user space — which is what these calls read them
+    /// in. The slice coordinates are top-left based, and are placed exactly as
+    /// the slice itself was: its top edge pinned to the top of the margin box.
+    ///
+    /// A link may name a destination on a later page. That is fine: Quartz
+    /// resolves destination names when the document closes, and writes each
+    /// link as an explicit page reference.
+    private static func addLinks(_ links: PDFLinks.PageLinks,
+                                 pageSetup: PDFPageSetup,
+                                 into context: CGContext) {
+        guard !links.isEmpty else { return }
+        let left = pageSetup.contentOrigin.x
+        let top = pageSetup.heightPt - pageSetup.margins.points(on: .top)
+
+        for destination in links.destinations {
+            context.addDestination(destination.name as CFString,
+                                   at: CGPoint(x: left + destination.point.x,
+                                               y: top - destination.point.y))
+        }
+
+        for annotation in links.annotations {
+            let rect = CGRect(x: left + annotation.rect.minX,
+                              y: top - annotation.rect.maxY,
+                              width: annotation.rect.width,
+                              height: annotation.rect.height)
+            switch annotation.target {
+            case .url(let url):
+                context.setURL(url as CFURL, for: rect)
+            case .anchor(let name):
+                context.setDestination(name as CFString, for: rect)
+            }
+        }
     }
 
     // MARK: - Furniture

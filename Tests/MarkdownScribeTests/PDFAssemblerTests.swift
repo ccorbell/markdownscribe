@@ -78,6 +78,55 @@ struct PDFAssemblerTests {
         #expect(Double(box.height) == setup.pageSize.heightPt)
     }
 
+    // MARK: - Links
+
+    /// Slice coordinates are top-left based; on the page they must sit exactly
+    /// where the slice's own content does — below the top margin, right of the
+    /// left one.
+    @Test func linkAnnotationsArePlacedLikeTheSlice() throws {
+        let links = [PDFLinks.PageLinks(annotations: [
+            PDFLinks.Annotation(rect: CGRect(x: 10, y: 20, width: 100, height: 14),
+                                target: .url(URL(string: "https://example.com/")!))
+        ])]
+        let data = try PDFAssembler.assemble(slices: [overflowingSlice()],
+                                             pageSetup: setup, links: links)
+
+        let annotation = try #require(PDFLinkExtraction.annotations(of: data).first?.first)
+        #expect(annotation.uri == "https://example.com/")
+        let expected = CGRect(x: 72 + 10, y: setup.pageSize.heightPt - 72 - 20 - 14,
+                              width: 100, height: 14)
+        #expect(annotation.rect == expected)
+    }
+
+    /// A link on page 1 into page 2 names a destination that does not exist yet
+    /// when the link is written. Quartz resolves it at close.
+    @Test func internalLinkResolvesToADestinationOnALaterPage() throws {
+        let links = [
+            PDFLinks.PageLinks(annotations: [
+                PDFLinks.Annotation(rect: CGRect(x: 0, y: 0, width: 50, height: 12),
+                                    target: .anchor("second-section"))
+            ]),
+            PDFLinks.PageLinks(destinations: [
+                PDFLinks.Destination(name: "second-section", point: CGPoint(x: 0, y: 150))
+            ])
+        ]
+        let data = try PDFAssembler.assemble(slices: [overflowingSlice(), overflowingSlice()],
+                                             pageSetup: setup, links: links)
+
+        let pages = PDFLinkExtraction.annotations(of: data)
+        #expect(pages.count == 2)
+        let annotation = try #require(pages.first?.first)
+        #expect(annotation.uri == nil)
+        #expect(annotation.destinationPage == 2)
+        #expect(annotation.destinationPoint == CGPoint(x: 72, y: setup.pageSize.heightPt - 72 - 150))
+        #expect(pages[1].isEmpty, "a destination is not an annotation")
+    }
+
+    @Test func noLinksMeansNoAnnotations() throws {
+        let data = try PDFAssembler.assemble(slices: [overflowingSlice()], pageSetup: setup)
+        #expect(PDFLinkExtraction.annotations(of: data).map(\.count) == [0])
+    }
+
     @Test func emptyInputIsAnError() {
         #expect(throws: PDFRenderError.self) {
             try PDFAssembler.assemble(slices: [], pageSetup: setup)
