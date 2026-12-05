@@ -41,6 +41,19 @@ public struct PDFDocumentInfo: Sendable, Equatable {
                   keywords: field("keywords"))
     }
 
+    /// The same fields set in `punctuation`, for a caller whose body text is
+    /// set that way: the info dictionary and any `{title}`/`{author}` running
+    /// head then read like the page. Front matter has no Markdown in it, so
+    /// every straight quote converts — there is no escape to honor.
+    public func applying(_ punctuation: PunctuationStyle) -> PDFDocumentInfo {
+        guard case let .typographic(quotes) = punctuation else { return self }
+        func set(_ value: String?) -> String? {
+            value.map { TypographicPunctuation.converting($0, quotes: quotes) }
+        }
+        return PDFDocumentInfo(title: set(title), author: set(author),
+                               subject: set(subject), keywords: set(keywords))
+    }
+
     /// `<meta name="…" content="…">` lines for the three fields that have no
     /// structural HTML equivalent. `title` is intentionally omitted — the
     /// document's `<title>` element already carries it, and that is the one

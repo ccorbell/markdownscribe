@@ -124,7 +124,7 @@ public struct HTMLRenderer {
         if let definitions { working = definitions.source }
 
         let emitter = Emitter(options: options, customizing: customizing)
-        var fragment = emitter.html(for: parse(working, options: parseOptions))
+        var fragment = emitter.html(for: emitter.parseProse(working, parseOptions: parseOptions))
 
         if let definitions, !definitions.isEmpty {
             fragment = DefinitionListHTML.splicing(
@@ -141,7 +141,10 @@ public struct HTMLRenderer {
             let directiveOptions = parseOptions.union(.parseBlockDirectives)
             let renderers = VerseHTML.Renderers(
                 inline: { emitter.inlineHTML(forLine: $0, parseOptions: parseOptions) },
-                directive: { emitter.html(for: parse($0, options: directiveOptions)) }
+                directive: {
+                    emitter.html(for: emitter.parseProse($0, parseOptions: directiveOptions))
+                },
+                quoteScope: { emitter.sharingQuoteScope($0) }
             )
             fragment = VerseHTML.splicing(fragment, blocks: verse.blocks, renderers: renderers)
         }
@@ -211,10 +214,40 @@ private final class Emitter: MarkupVisitor {
     private var tableAlignments: [Table.ColumnAlignment?] = []
     private var tableCellTag = "td"
 
+    /// Quote-pairing state shared across separate parses — the lines of one
+    /// verse block, which are parsed one at a time but read as one passage.
+    /// `nil` outside such a scope, where every block pairs on its own.
+    private var sharedQuotes: TypographicPunctuation.PairingState?
+
     init(options: HTMLRenderOptions, customizing: (any HTMLRenderCustomizing)?) {
         self.options = options
         self.customizing = customizing
         self.slugs = SlugGenerator(strategy: options.slugStrategy)
+    }
+
+    // MARK: - Parsing
+
+    /// Parses prose for rendering, with `options.punctuation` applied. Every
+    /// parse whose output this emitter renders goes through here, so the
+    /// document, verse lines and definition-list content are set alike.
+    func parseProse(_ source: String, parseOptions: ParseOptions) -> Document {
+        var state = sharedQuotes ?? .init()
+        let document = TypographicPunctuation.parse(source, options: parseOptions,
+                                                    punctuation: options.punctuation,
+                                                    state: &state,
+                                                    carriesAcrossBlocks: sharedQuotes != nil)
+        if sharedQuotes != nil { sharedQuotes = state }
+        return document
+    }
+
+    /// Runs `body` with one quote-pairing scope spanning every parse inside it,
+    /// so a quotation opened on one verse line can close on another. Nests: an
+    /// inner scope leaves the outer one's state as it found it.
+    func sharingQuoteScope(_ body: () -> String) -> String {
+        let outer = sharedQuotes
+        sharedQuotes = .init()
+        defer { sharedQuotes = outer }
+        return body()
     }
 
     // MARK: - Dispatch
@@ -264,7 +297,7 @@ private final class Emitter: MarkupVisitor {
     func inlineHTML(forLine core: String, parseOptions: ParseOptions) -> String {
         guard !core.isEmpty else { return "" }
         let line = VerseHTML.neutralizingBlockStart(core)
-        let document = parse(line, options: parseOptions)
+        let document = parseProse(line, parseOptions: parseOptions)
         guard document.childCount == 1,
               let paragraph = document.child(at: 0) as? Paragraph else {
             return HTMLEscaping.text(core)

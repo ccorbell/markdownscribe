@@ -48,7 +48,8 @@ source
   → preprocess: Frontmatter.split, then ${name} substitution (VariableSubstitution)
   → source pre-passes: MathExtractor, InlineMathExtractor, VerseExtractor,
                        DefinitionListExtractor (each leaves a sentinel)
-  → parse(_:options:)  — swift-markdown, once, never re-parsed
+  → TypographicPunctuation.parse — swift-markdown, twice when punctuation is
+                    typographic (see below), never again after that
   → Emitter (the MarkupVisitor inside HTMLRenderer.swift) → body fragment
   → SourceSentinel: definition-list, verse, display-math, then inline-math
                     HTML swapped back in
@@ -97,6 +98,38 @@ Invariants to preserve when touching this area:
 Adding another source-level construct means following the same shape: a
 directory with `Extractor` / `HTML` / model files, a new tag in `SourceSentinel`,
 and a splice call in `renderBody`.
+
+### Typographic punctuation
+
+`HTMLRenderOptions.punctuation` sets curly quotes in a language's style
+(`QuoteStyle`), apostrophes, dashes and ellipses — or leaves everything as
+typed. It lives in `Typography/`. Things that are easy to get wrong:
+
+- **Why the document is parsed twice.** swift-markdown merges a backslash escape
+  into the text around it, so after one parse `\"` and `"` are the same
+  character. cmark's own smart option *does* know the difference, but it only
+  sets English quotes and cannot tell an apostrophe from a closing single quote
+  (both U+2019). So `TypographicPunctuation.parse` parses once with smart
+  punctuation and once without, aligns each `Text` run with its twin, and
+  re-decides only the curly characters that stand where the plain parse has a
+  straight quote. Escapes and author-typed curly quotes are identical in both
+  and stay put. Dashes and ellipses are taken from cmark as they are. If the two
+  trees ever disagree in shape, the run is converted from plain text instead:
+  deterministic, but without the escape hatch.
+- **Every parse the emitter renders goes through `Emitter.parseProse`** — the
+  body, verse lines, verse directive lines, and definition-list content. A new
+  render path that calls `parse` directly silently loses the setting.
+- **Never rebuild the tree with `MarkupRewriter`.** swift-markdown's tree is
+  persistent: changing a node that still has a parent rebuilds every ancestor,
+  and the rewriter does that per paragraph, so a 260,000-word document took
+  seconds. `TextReplacer` detaches each node before rebuilding it. The
+  `asTyped` path is a single parse, and typographic runs at about 2.5× that.
+- **Pairing scope is the block**; a verse block is one scope across its lines
+  (`Emitter.sharingQuoteScope`, via `VerseHTML.Renderers.quoteScope`), and image
+  alt text is a scope of its own.
+- Front matter has no Markdown in it, so `TypographicPunctuation.converting` and
+  `PDFDocumentInfo.applying(_:)` convert every straight quote; there is no
+  escape to honor.
 
 ### Math
 
