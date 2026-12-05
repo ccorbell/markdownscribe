@@ -24,10 +24,11 @@
 /// Parses Markdown source into a swift-markdown `Document`.
 ///
 /// A thin convenience over `Document(parsing:options:)` that threads parse
-/// options through one place. GitHub-flavored extensions (tables,
-/// strikethrough, task lists, autolinks) are always enabled by the underlying
-/// parser; pass `.parseBlockDirectives` to also recognize `@directive { … }`
-/// blocks.
+/// options through one place. The underlying parser always enables the
+/// GitHub-flavored tables, strikethrough and task-list extensions, but not
+/// GFM's extended autolinks: a bare URL stays plain text, and only `<…>`
+/// autolinks and `[text](url)` links become links. Pass
+/// `.parseBlockDirectives` to also recognize `@directive { … }` blocks.
 public func parse(_ text: String, options: ParseOptions = .init()) -> Document {
     Document(parsing: text, options: options)
 }

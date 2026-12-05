@@ -164,8 +164,8 @@ let minutes = PlainText.readingTime(of: document)
 
 ## What it renders
 
-- **CommonMark + GitHub-flavored** — tables, strikethrough, task lists,
-  autolinks — with heading anchors, configurable soft-break and raw-HTML
+- **CommonMark + GitHub-flavored** — tables, strikethrough, task lists
+  (a bare URL stays plain text; `<…>` autolinks work) — with heading anchors, configurable soft-break and raw-HTML
   policies, and always-on escaping.
 - **Front matter** — a leading `---` block of flat `key: value` pairs, stripped
   from the output and fed to `${name}` substitution. It carries *editorial
