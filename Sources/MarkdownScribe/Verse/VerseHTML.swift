@@ -15,6 +15,9 @@ enum VerseHTML {
     struct Renderers {
         let inline: (String) -> String
         let directive: (String) -> String
+        /// Wraps the rendering of one block so its lines share a quote-pairing
+        /// scope (see `TypographicPunctuation`).
+        var quoteScope: (() -> String) -> String = { $0() }
     }
 
     // MARK: - Emission
@@ -32,6 +35,10 @@ enum VerseHTML {
     /// meaningful. Accessibility affordances are left to the stylesheet's
     /// `.verse` hook.
     static func html(for block: VerseBlock, renderers: Renderers) -> String {
+        renderers.quoteScope { lines(of: block, renderers: renderers) }
+    }
+
+    private static func lines(of block: VerseBlock, renderers: Renderers) -> String {
         var output = "<div class=\"verse\""
         for (key, value) in block.attributes.ordered {
             output += " data-\(HTMLEscaping.attribute(key))=\"\(HTMLEscaping.attribute(value))\""

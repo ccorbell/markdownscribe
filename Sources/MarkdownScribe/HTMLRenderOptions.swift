@@ -174,6 +174,19 @@ public struct HTMLRenderOptions: Sendable {
     /// A consumer's own conformer can bring another notation entirely.
     public var mathDialect: any MathDialect
 
+    /// Whether prose is set with typographic punctuation — curly quotes in a
+    /// language's style, apostrophes, en and em dashes, ellipses — or exactly
+    /// as typed. See `TypographicPunctuation` for what converts and what never
+    /// does (code, math, raw HTML, URLs).
+    ///
+    /// Defaults to English typographic punctuation, which is what the parser
+    /// always set before this option existed. Pass
+    /// `.typographic(.forLanguage(tag))` to follow a document's declared
+    /// language. Applies only to the source-parsing render methods:
+    /// `renderFragment(_ document:)` renders the AST it is given, set however
+    /// it was parsed.
+    public var punctuation: PunctuationStyle
+
     public init(headingAnchors: Bool = false,
                 slugStrategy: SlugStrategy = .standard,
                 softBreak: SoftBreak = .space,
@@ -187,7 +200,8 @@ public struct HTMLRenderOptions: Sendable {
                 definitionLists: Bool = false,
                 mathBlocks: Bool = false,
                 inlineMath: Bool = false,
-                mathDialect: any MathDialect = AutoMathDialect()) {
+                mathDialect: any MathDialect = AutoMathDialect(),
+                punctuation: PunctuationStyle = .typographic(.english)) {
         self.headingAnchors = headingAnchors
         self.slugStrategy = slugStrategy
         self.softBreak = softBreak
@@ -202,6 +216,7 @@ public struct HTMLRenderOptions: Sendable {
         self.mathBlocks = mathBlocks
         self.inlineMath = inlineMath
         self.mathDialect = mathDialect
+        self.punctuation = punctuation
     }
 }
 

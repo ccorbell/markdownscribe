@@ -72,6 +72,24 @@ options.inlineMath = true        // $…$ inline math
 let renderer = HTMLRenderer(options: options)
 ```
 
+**Typographic punctuation** is on by default, with English quotes: straight
+quotes become curly, apostrophes become U+2019, and `--`, `---` and `...` become
+en dash, em dash and ellipsis. Pass a document's language to set its own quotes,
+or turn the whole thing off:
+
+```swift
+options.punctuation = .typographic(.forLanguage("fr-CA"))   // « … » with U+202F
+options.punctuation = .asTyped                              // exactly as written
+```
+
+Only prose converts. Code, math, raw HTML, link destinations and autolinks
+never do, and a backslash-escaped `\"` or `\'` stays straight. Quote styles
+cover English, French, German (and Swiss German), Greek, Spanish, Italian,
+Portuguese, Russian, Polish, Czech and Dutch; anything else gets English. For
+text outside the body, such as a title in a running head,
+`TypographicPunctuation.converting(_:quotes:)` and `PDFDocumentInfo.applying(_:)`
+apply the same rules to a plain string.
+
 **Mathematics** has two halves. `MathScribe` owns the notation: `MathNode` is an
 editable object model, and every notation is a codec over it. `MathMLSerializer`
 and `MathMLParser` are inverses, so MathML round-trips; `LaTeXParser` reads the
@@ -153,6 +171,8 @@ let minutes = PlainText.readingTime(of: document)
   from the output and fed to `${name}` substitution. It carries *editorial
   metadata only* (`title`, `author`, `subject`, `keywords`): page setup and
   styling come from the caller, so one source converts the same way everywhere.
+- **Typographic punctuation** in prose — quotes in the document language's
+  style, apostrophes, dashes and ellipses — or punctuation exactly as typed.
 - **Verse blocks** (`:::verse`), **definition lists**, and **math** — `$$`
   display blocks and `$…$` inline spans — all opt-in, all implemented as a
   source pre-pass and sentinel splice because the swift-markdown AST is closed
